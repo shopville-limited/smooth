@@ -728,15 +728,27 @@ mod tests {
     #[test]
     fn deferred_win_and_injected_replay_for_win_space() {
         let no_win = Held { win: false, alt: false, shift: false, ctrl: false };
+        // Left to Windows.
+        let off = On { layout: false, ..ALL };
+        let mut m = Machine::default();
+        assert_eq!(m.step(LWIN, true, &off, 0, false), Verdict::default());
+        m.agree(VK_SPACE.0, no_win, 110);
+        assert_eq!(m.step(VK_SPACE.0, true, &off, 110, false), Verdict::default());
+        // A downstream hook (e.g. PowerToys) re-injects Win down.
+        assert_eq!(m.step(LWIN, true, &off, 110, true), Verdict::default());
+        assert_eq!(m.step(LWIN, false, &off, 220, false), Verdict::default());
+        m.agree(VK_SPACE.0, no_win, 236);
+        assert_eq!(m.step(VK_SPACE.0, false, &off, 236, false), Verdict::default());
+
+        // Ours: the replay changes nothing, and the language is used once Win is up.
         let mut m = Machine::default();
         assert_eq!(m.step(LWIN, true, &ALL, 0, false), Verdict::default());
         m.agree(VK_SPACE.0, no_win, 110);
-        assert_eq!(m.step(VK_SPACE.0, true, &ALL, 110, false), Verdict::default());
-        // A downstream hook (e.g. PowerToys) re-injects Win down.
+        assert_eq!(m.step(VK_SPACE.0, true, &ALL, 110, false), Verdict { swallow: true, mask: true, key: Some(Key::Layout(false)) });
         assert_eq!(m.step(LWIN, true, &ALL, 110, true), Verdict::default());
-        assert_eq!(m.step(LWIN, false, &ALL, 220, false), Verdict::default());
+        assert_eq!(m.step(LWIN, false, &ALL, 220, false), Verdict { swallow: false, mask: true, key: Some(Key::LayoutDone) });
         m.agree(VK_SPACE.0, no_win, 236);
-        assert_eq!(m.step(VK_SPACE.0, false, &ALL, 236, false), Verdict::default());
+        assert_eq!(m.step(VK_SPACE.0, false, &ALL, 236, false), Verdict { swallow: true, mask: false, key: None });
     }
     #[test]
     fn deferred_win_and_injected_replay_for_win_v_passthrough_and_kept() {
