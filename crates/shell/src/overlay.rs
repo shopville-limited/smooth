@@ -46,7 +46,7 @@ pub struct Cargo {
 
 /// Which island a panel grows out of, if it does.
 pub fn grows_from(st: &State, w: &What) -> Option<Island> {
-    if st.cfg.bar.floating_panels {
+    if st.cfg.bar.floats() {
         None
     } else {
         panel_owner(w)
@@ -437,7 +437,7 @@ impl Overlay {
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach beyond the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
-                w if st.cfg.bar.floating_panels && panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
+                w if st.cfg.bar.floats() && panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
         };
@@ -1044,7 +1044,7 @@ mod tests {
         for &edge in Edge::ALL {
             st.cfg.bar.edge = edge;
             for floating in [false, true, false] {
-                st.cfg.bar.floating_panels = floating;
+                st.cfg.bar.floating_panels = Some(floating);
                 for what in [What::Start, What::Home, What::Clips, What::Code, What::Shot, What::Update] {
                     assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
                 }

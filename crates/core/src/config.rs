@@ -188,8 +188,9 @@ pub struct Bar {
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
-    /// Open panels beside the bar without moving its islands.
-    pub floating_panels: bool,
+    /// Open panels beside the bar without moving its islands. Unless somebody has chosen,
+    /// a column does so: a panel that grew in it would push the apps out.
+    pub floating_panels: Option<bool>,
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
@@ -211,6 +212,9 @@ pub struct Bar {
 }
 
 impl Bar {
+    pub fn floats(&self) -> bool {
+        self.floating_panels.unwrap_or(matches!(self.edge, Edge::Left | Edge::Right))
+    }
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
@@ -347,7 +351,7 @@ impl Default for Bar {
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
-            floating_panels: false,
+            floating_panels: None,
             hide: Hide::Never,
             reserve_space: true,
             icon_size: 26.0,
@@ -540,8 +544,14 @@ mod tests {
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
-        assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
-        c.bar.floating_panels = true;
+        assert!(!Config::parse("[bar]\nall_screens = false").bar.floats());
+        for (edge, column) in [("bottom", false), ("top", false), ("left", true), ("right", true)] {
+            assert_eq!(Config::parse(&format!("[bar]\nedge = '{edge}'")).bar.floats(), column);
+            for chosen in [false, true] {
+                assert_eq!(Config::parse(&format!("[bar]\nedge = '{edge}'\nfloating_panels = {chosen}")).bar.floats(), chosen);
+            }
+        }
+        c.bar.floating_panels = Some(true);
         assert!(!c.bar.order.contains(&Island::ShowDesktop));
         c.bar.order.push(Island::ShowDesktop);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);

@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.105
+
+### Changed
+
+- On the left or right edge, panels open beside the bar and the apps stay in sight. *Settings → Bar → Floating panels* still decides.
+
 ## 0.6.104
 
 ### New

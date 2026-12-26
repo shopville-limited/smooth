@@ -275,7 +275,7 @@ fn rows(l: &mut List, p: Page) {
                     picks!(cfg.bar.apps_on, bar.apps_on; tr("All") => AppsOn::Everywhere, tr("All on main") => AppsOn::MainAndOwn, tr("Only its own") => AppsOn::Own),
                 );
             }
-            l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
+            l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floats(), |c| c.bar.floating_panels = Some(!c.bar.floats()));
             l.pick(
                 tr("Hide by itself"),
                 tr("Touch the screen edge to bring it back"),
@@ -564,7 +564,7 @@ fn short_url(u: &str) -> String {
 #[test]
 fn each_placement_selects_just_one_edge_and_preserves_the_other_options() {
     let mut cfg = Config::default();
-    cfg.bar.floating_panels = true;
+    cfg.bar.floating_panels = Some(true);
     cfg.bar.hide = Hide::Covered;
     for &current in Edge::ALL {
         cfg.bar.edge = current;
