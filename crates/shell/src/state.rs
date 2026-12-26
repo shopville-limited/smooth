@@ -506,6 +506,7 @@ impl State {
             weather: None,
             towns: vec![],
             events: vec![],
+            calendar_names: BTreeMap::new(),
             own: vec![],
             todos: vec![],
             stash: Default::default(),
