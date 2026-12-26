@@ -396,7 +396,18 @@ fn is_fullscreen_window(class: &str, style: WINDOW_STYLE, zoomed: bool, r: RECT,
     r.left <= q.left && r.top <= q.top && r.right >= q.right && r.bottom >= q.bottom
 }
 
-/// The monitor a window covers completely, taskbar area included.
+/// Is the desktop somewhere above a window? `above` gives the next one up. The order may change while we look, so there is an end to it.
+fn under(h: isize, above: impl Fn(isize) -> Option<isize>, desktop: impl Fn(isize) -> bool) -> bool {
+    std::iter::successors(above(h), |h| above(*h)).take(2000).any(desktop)
+}
+/// "Show desktop" minimises what it can and lifts the desktop over the rest, such as a game that fills the screen.
+fn under_desktop(h: isize) -> bool {
+    let above = |h| unsafe { GetWindow(hwnd(h), GW_HWNDPREV) }.ok().filter(|p| !p.is_invalid()).map(id);
+    // Whichever window holds the icons is the desktop.
+    let desktop = |h| unsafe { IsWindowVisible(hwnd(h)).as_bool() && FindWindowExW(Some(hwnd(h)), None, w!("SHELLDLL_DefView"), None).is_ok_and(|v| !v.is_invalid()) };
+    under(h, above, desktop)
+}
+/// The monitor a window covers completely, taskbar area included. One below the desktop covers nothing.
 pub fn fullscreen(h: isize) -> Option<isize> {
     unsafe {
         let w = hwnd(h);
@@ -420,7 +431,7 @@ pub fn fullscreen(h: isize) -> Option<isize> {
             return None;
         }
         let style = WINDOW_STYLE(GetWindowLongW(w, GWL_STYLE) as u32);
-        is_fullscreen_window(&class(w), style, IsZoomed(w).as_bool(), r, i.rcMonitor).then_some(m.0 as isize)
+        is_fullscreen_window(&class(w), style, IsZoomed(w).as_bool(), r, i.rcMonitor).then_some(m.0 as isize).filter(|_| !under_desktop(h))
     }
 }
 /// Does what is visible of a window reach into this part of a monitor (`left, top, right, bottom`)?
@@ -698,6 +709,16 @@ mod tests {
         assert!(!is_fullscreen_window("Chrome_WidgetWin_1", WS_THICKFRAME, false, screen, screen));
         assert!(!is_fullscreen_window("IslandWindow", WS_POPUP, false, screen, screen));
         assert!(!is_fullscreen_window("Windows.UI.Core.CoreWindow", WS_POPUP, false, screen, screen));
+    }
+    #[test]
+    fn the_desktop_can_lie_over_a_window() {
+        const DESKTOP: isize = 9;
+        // From the top down.
+        let look = |order: &[isize], h: isize| under(h, |h| order.iter().position(|w| *w == h).and_then(|i| i.checked_sub(1)).map(|i| order[i]), |h| h == DESKTOP);
+        assert!(!look(&[1, 2, 3, DESKTOP], 2), "as usual, the desktop is at the bottom");
+        assert!(look(&[1, DESKTOP, 2, 3], 2) && look(&[1, DESKTOP, 2, 3], 3), "shown, with a game left below");
+        assert!(!look(&[1, DESKTOP, 2], 1), "what opens afterwards is above it");
+        assert!(!under(1, |h| Some(3 - h), |_| false), "it ends even if the order goes round");
     }
     #[test]
     fn a_bubble_is_small() {

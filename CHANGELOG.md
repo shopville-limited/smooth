@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.102
+
+### Fixed
+
+- The bar stays when the desktop is shown while a game fills the screen behind it.
+
 ## 0.6.101
 
 A version of its own, made from Smooth 0.6.0.
