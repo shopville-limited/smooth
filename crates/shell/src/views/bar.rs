@@ -432,6 +432,15 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 if vertical {
                     let clock = st.clock(minutes(st.now));
                     let (time, suffix) = clock.split_once(' ').unwrap_or((&clock, ""));
+                    if crate::render::look("clock") {
+                        let (h, m) = time.split_once(':').unwrap_or((time, ""));
+                        f.gap(2.0);
+                        f.line(h, 18.0, 600, c.text);
+                        f.line(m, 18.0, 400, c.accent);
+                        f.gap(3.0);
+                        f.line(&format!("{} {}", weekday_short(day.weekday()), day.d), 10.5, 400, c.dim);
+                        return;
+                    }
                     if !short {
                         f.line(&format!("{} {}", weekday_short(day.weekday()), day.d), 10.5, 400, c.dim);
                     }
@@ -632,9 +641,50 @@ fn column_widget(f: &mut Flow, st: &State, i: Island) {
                 },
                 _ => (g::CPU, s.cpu, percent(s.cpu)),
             };
-            gauge(f, v, glyph);
-            f.gap(2.0);
-            f.line(&value, 11.0, 600, c.text);
+            use crate::render::look;
+            let own = if look("colors") && v <= 0.8 {
+                Color::parse(match i {
+                    Island::Disk => "#6ea8ff",
+                    Island::Memory => "#b48cff",
+                    Island::Cpu => "#4fd1a5",
+                    _ => "#ff9f6b",
+                })
+                .unwrap()
+            } else {
+                load_color(&c, v)
+            };
+            if look("inring") {
+                f.add(32.0, |ui, r| {
+                    ui.p.ring(r.cx(), r.cy(), 15.0, 2.6, v, own, c.track);
+                    let short = value.trim_end_matches('%').trim();
+                    ui.center(short, r, if short.len() > 3 { 9.5 } else { 12.0 }, 600, c.text);
+                });
+                f.gap(2.0);
+                f.icon(glyph, 10.0, c.dim);
+            } else if look("bars") {
+                f.icon(glyph, 14.0, c.dim);
+                f.gap(1.0);
+                f.line(&value, 11.5, 600, c.text);
+                f.gap(2.0);
+                f.add(4.0, |ui, r| {
+                    let bar = rect(r.x + 7.0, r.y, r.w - 14.0, 3.6);
+                    ui.p.fill(bar, 1.8, c.track);
+                    ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(3.6), bar.h), 1.8, own);
+                });
+            } else {
+                f.add(24.0, |ui, r| {
+                    ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, own, c.track);
+                    ui.p.icon(glyph, r, 10.0, if look("colors") { own } else { c.dim });
+                });
+                f.gap(2.0);
+                f.line(&value, 11.0, 600, c.text);
+            }
+            if look("lines") && i != Island::Gpu {
+                f.gap(7.0);
+                f.add(1.0, |ui, r| ui.p.fill(rect(r.x + 9.0, r.y, r.w - 18.0, 1.0), 0.0, c.text.alpha(0.16)));
+                f.gap(-8.0);
+                f.gap(4.0);
+            }
             if i == Island::Gpu && st.cfg.bar.gpu == GpuShows::Both {
                 f.line(&amount(s.vram_used), 10.0, 400, c.dim);
             }
@@ -742,13 +792,18 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
             let icon = if edge.vertical() { r.center(icon, icon).offset(edge.inward() * shift, 0.0) } else { r.center(icon, icon).offset(0.0, -shift) };
+            let (tile, fade) = (crate::render::look("tile"), crate::render::look("fade"));
+            if tile && on {
+                ui.p.fill(r.center(37.0, 38.0), 11.0, c.accent.alpha(0.34));
+            }
+            let icon = if tile && on { r.center(28.0, 28.0) } else { icon };
             let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
             let draw = match ui.st.icon(key) {
-                Some(b) => Drawn::Icon(b, 1.0),
+                Some(b) => Drawn::Icon(b, if fade && t.windows.is_empty() { 0.42 } else { 1.0 }),
                 None => Drawn::Letter(name),
             };
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
-            if !t.windows.is_empty() {
+            if !t.windows.is_empty() && !(tile && on) {
                 let w = if on {
                     16.0
                 } else if t.windows.len() > 1 {

@@ -171,6 +171,9 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "bar-joined" => {
             st.cfg.bar.order = vec![Island::Disk, Island::Memory, Island::Cpu, Island::Gpu, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::ShowDesktop];
             (st.cfg.bar.joined, st.cfg.bar.icon_size) = (true, 31.0);
+            (st.weather, st.battery, st.code) = (None, None, None);
+            st.keyboards[0].short = "CES".into();
+            st.stats.mem_used = st.stats.mem_total * 61 / 100;
             return Some(vec![]);
         }
         "quick" => What::Quick(Quick::Main),
@@ -489,10 +492,19 @@ fn bar_pictures_crop_the_requested_edge() {
     assert_eq!(bar_crop(ctx, Edge::Right), rect(1790.0, 0.0, 130.0, 1080.0));
 }
 
+pub fn look(k: &str) -> bool {
+    spike("LOOK").split(',').any(|x| x == k)
+}
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx::new(1, 1920.0, 1080.0, 10);
-    let crop = bar_crop(ctx, st.cfg.bar.edge);
+    let mut ctx = Ctx::new(1, 3440.0, 1440.0, 10);
+    let crop = rect(ctx.w - 300.0, 0.0, 300.0, ctx.h);
+    let sharp = os::image::load(&spike("WALL"), 4096).ok();
+    let blurred = sharp.clone().map(|mut b| {
+        b.blur(16);
+        b
+    });
+    let sharp = sharp.map(|b| Bitmap::new(b.w, b.h, b.bgra));
     let (w, h) = match list.first() {
         None => (crop.w, crop.h),
         Some(x) => {
@@ -502,7 +514,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
     };
     let (pw, ph) = ((w * scale) as u32, (h * scale) as u32);
     let px = gfx.offscreen(pw, ph, scale, |p| {
-        match &st.wallpaper {
+        match &sharp {
             Some(b) => p.image(b, p.area(), 0.0, 1.0),
             None => p.fill_gradient(p.area(), 0.0, &[(0.0, rgb(0x3a4a7a)), (1.0, rgb(0xb0688c))], true),
         }
@@ -512,13 +524,13 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                 let joints = layout::joints(st, &all, None);
                 for (of, r) in &joints {
                     let r = r.offset(-crop.x, -crop.y);
-                    glass(p, st, r, views::radius(&What::Island(of[0]), r));
+                    live(p, st, &blurred, r, views::radius(&What::Island(of[0]), r), true, 0.62);
                 }
                 for (i, r) in all {
                     let r = r.offset(-crop.x, -crop.y);
                     let what = What::Island(i);
                     if !joints.iter().any(|j| j.0.contains(&i)) {
-                        glass(p, st, r, views::radius(&what, r));
+                        live(p, st, &blurred, r, views::radius(&what, r), true, 0.62);
                     }
                     view(p, st, ctx, &what, r);
                 }

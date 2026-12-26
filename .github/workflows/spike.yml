@@ -1,0 +1,19 @@
+# Throwaway: pictures of possible looks.
+name: spike
+on:
+  push:
+    branches: ["fork-spike-*"]
+permissions:
+  contents: read
+jobs:
+  pictures:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: cargo build --profile fast --locked -p smooth-shell
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spike
+          path: target/fast/smooth.exe
+          if-no-files-found: error
