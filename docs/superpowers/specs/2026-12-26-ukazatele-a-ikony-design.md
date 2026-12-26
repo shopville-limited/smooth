@@ -1,6 +1,6 @@
 # Ukazatel grafické karty, spojené ukazatele, větší ikony
 
-Stav: čeká na schválení. Varianty vybral uživatel podle obrázků 26. 12. 2026: 2A, 3A, 3B.
+Stav: schváleno 26. 12. 2026. Varianty vybral uživatel podle obrázků 26. 12. 2026: 2A, 3A, 3B.
 
 ## Záměr
 Vidět vytížení grafické karty stejně jako procesor, mít ukazatele počítače pohromadě a lépe vidět ikony aplikací.
