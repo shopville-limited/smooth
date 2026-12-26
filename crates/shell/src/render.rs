@@ -709,7 +709,14 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     }
     st.stash.items[1].pinned = true;
     st.todos = [("Send the invoice", false), ("Water the plants", false), ("Book train tickets", true)].iter().map(|t| Todo { text: t.0.into(), done: t.1, day }).collect();
-    let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event { title: t.into(), place: place.into(), start: day.add(d).at(m), end: day.add(d).at(m + len), all_day: false, calendar: format!("https://example.org/{}", t.len() % 3).into() };
+    let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event {
+        title: t.into(),
+        place: place.into(),
+        start: day.add(d).at(m),
+        end: day.add(d).at(m + len),
+        all_day: false,
+        calendar: format!("https://example.org/{}", t.len() % 3).into(),
+    };
     st.cfg.feeds.calendars = (0..3).map(|i| format!("https://example.org/{i}")).collect();
     st.cfg.repair();
     st.calendar_names = ["Home", "Work", "Sport"].iter().enumerate().map(|(i, n)| (format!("https://example.org/{i}"), n.to_string())).collect();
