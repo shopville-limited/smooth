@@ -1,6 +1,6 @@
 # Svislá lišta vpravo
 
-Stav: čeká na schválení. Navazuje na verzi 0.6.102, krok 2 z plánu forku.
+Stav: schváleno 26. 12. 2026. Navazuje na verzi 0.6.102, krok 2 z plánu forku.
 
 ## Proč
 
