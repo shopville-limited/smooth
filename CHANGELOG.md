@@ -3,6 +3,16 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.101
+
+A version of its own, made from Smooth 0.6.0.
+
+### New
+
+- The bar shows the language of the keyboard when there are several. A click offers the others.
+- Win+Space changes it, with the languages in the pill, and Alt+Shift does so at once.
+- Updates come from this fork only.
+
 ## 0.6.0
 
 ### New
