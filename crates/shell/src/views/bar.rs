@@ -1153,6 +1153,7 @@ mod tests {
 
     #[test]
     fn an_icon_never_touches_the_mark_of_its_app() {
+        use super::{mark, H};
         use smooth_core::config::Bar;
         for icon in Bar::ICON_SIZE_MIN as u32..=Bar::ICON_SIZE_MAX as u32 {
             let (shift, inset, thick) = mark(icon as f32);
