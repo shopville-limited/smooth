@@ -36,6 +36,7 @@ Copy = Копировать
 Home = Главная
 Weather = Погода
 Quick settings = Быстрые настройки
+Keyboard language = Язык клавиатуры
 Only addresses that start with https:// work = Поддерживаются только адреса с https://
 Could not connect = Не удалось подключиться
 Not connected = Нет подключения

@@ -290,6 +290,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
                 });
             }
+            // With only one there is nothing to tell.
+            if let Some(k) = st.keyboards.iter().find(|k| k.id == st.keyboard).filter(|_| st.cfg.bar.language && st.keyboards.len() > 1) {
+                chunk(f, tr("Keyboard language"), k.name.clone(), Act::Open(What::Menu(Menu::Keyboard)), &mut |f| f.text(&k.short, 12.5, 600, c.text));
+            }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
             chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
                 if !st.in_use.microphone.is_empty() {
@@ -718,6 +722,20 @@ fn pill(f: &mut Flow, st: &State) {
             f.sized(&percent(v), "100%", 13.0, 600, c.text);
             f.gap(16.0);
         }
+        Pill::Layout => {
+            f.gap(10.0);
+            for k in &st.keyboards {
+                let (on, w) = (k.id == st.layout_choice.unwrap_or(st.keyboard), f.sh.measure(&k.short, 13.0, 600, None).0.ceil() + 24.0);
+                f.add(w, |ui, r| {
+                    let chip = r.center(r.w, 28.0);
+                    if on {
+                        ui.p.fill(chip, 14.0, c.accent);
+                    }
+                    ui.center(&k.short, chip, 13.0, 600, if on { c.on_accent } else { c.dim });
+                });
+            }
+            f.gap(10.0);
+        }
         Pill::Next(start, title) => {
             let min = (start - st.now + 59) / 60;
             f.gap(16.0);
@@ -777,6 +795,24 @@ mod tests {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let st = State::new(Default::default(), look);
         assert!(matches!(whole(&st, Island::ShowDesktop), Some((_, Act::ShowDesktop))));
+    }
+
+    #[test]
+    fn the_keyboard_language_shows_only_when_there_is_a_choice() {
+        use super::*;
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+        let width = |st: &State| size(st, &sh, ctx, Island::Status).0;
+        let none = width(&st);
+        let layout = |id, short: &str| smooth_platform::layouts::Layout { id, short: short.into(), name: short.into() };
+        (st.keyboards, st.keyboard) = (vec![layout(1, "CES")], 1);
+        assert_eq!(width(&st), none, "a single keyboard has nothing to tell");
+        st.keyboards.push(layout(2, "ENG"));
+        assert!(width(&st) > none);
+        st.cfg.bar.language = false;
+        assert_eq!(width(&st), none);
     }
 
     #[test]

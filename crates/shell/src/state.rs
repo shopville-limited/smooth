@@ -68,6 +68,7 @@ pub enum Menu {
     Power,
     /// The languages to choose from.
     Language,
+    Keyboard,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
@@ -217,6 +218,8 @@ pub enum Act {
     Plan(u128),
     Tray(usize),
     TrayMenu(usize),
+    /// Another language for the keyboard.
+    Keyboard(isize),
     Wallpaper(String),
     ScreenDay(i64),
     Url(String),
@@ -335,6 +338,8 @@ pub enum Pill {
     /// Agents that wait or work, when there is nothing else to tell.
     Agents,
     Volume,
+    /// The languages of the keyboard, while one is being chosen.
+    Layout,
     Toast,
     Shot,
     Code,
@@ -382,6 +387,9 @@ pub struct State {
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
     pub in_use: os::privacy::InUse,
+    pub keyboards: Vec<os::layouts::Layout>,
+    /// The one of the window in front.
+    pub keyboard: isize,
 
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
@@ -396,6 +404,9 @@ pub struct State {
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
+    pub layout_until: Option<Instant>,
+    /// What Win+Space has come to while Win is still down.
+    pub layout_choice: Option<isize>,
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
@@ -472,6 +483,8 @@ impl State {
             mode: None,
             plans: vec![],
             in_use: Default::default(),
+            keyboards: vec![],
+            keyboard: 0,
             stats: Default::default(),
             cpu: Default::default(),
             traffic: Default::default(),
@@ -482,6 +495,8 @@ impl State {
             code: None,
             shot: None,
             volume_until: None,
+            layout_until: None,
+            layout_choice: None,
             tray: vec![],
             weather: None,
             towns: vec![],
@@ -595,7 +610,9 @@ impl State {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
-        if self.volume_until.is_some_and(|t| t > now) {
+        if self.layout_until.is_some_and(|t| t > now) {
+            Pill::Layout
+        } else if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
         } else if shot.is_some() && shot > toast {
             // Of these two whichever came last.
