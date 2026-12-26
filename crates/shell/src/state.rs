@@ -450,6 +450,9 @@ pub struct State {
     pub autostart: bool,
 }
 
+/// Start, end, title, place, index of an own event, calendar.
+pub type Planned = (i64, i64, String, String, Option<usize>, Arc<str>);
+
 impl State {
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
@@ -674,8 +677,8 @@ impl State {
     pub fn calendar_color(&self, url: &str) -> Color {
         self.cfg.feeds.color(url).unwrap_or(self.accent)
     }
-    /// Events of one day, own ones included, in order: start, end, title, place, index of an own event, calendar.
-    pub fn agenda(&self, day: Date) -> Vec<(i64, i64, String, String, Option<usize>, Arc<str>)> {
+    /// Events of one day, own ones included, in order.
+    pub fn agenda(&self, day: Date) -> Vec<Planned> {
         let (a, b) = (day.at(0), day.add(1).at(0));
         let mut v: Vec<_> = self
             .events
