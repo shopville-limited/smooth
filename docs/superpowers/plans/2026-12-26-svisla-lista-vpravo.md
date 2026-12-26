@@ -17,13 +17,13 @@
 ### Task 1: Merge and complete
 
 - [x] Merge `pr335`; keep both sides, ours for everything newer than its base.
-- [ ] `layout::islands`: the desktop button goes to the end of the axis on all edges. Tests for right and left.
-- [ ] Status island and `Pill::Layout` in a column. Test of the width.
-- [ ] Translations in every file; version 0.6.103; changelog.
-- [ ] Pictures in `fork.yml`: bar on the bottom and right, home, start, quick; Czech; dark and light.
-- [ ] fmt, clippy and tests pass on GitHub; look at the pictures.
+- [x] `layout::islands`: the desktop button goes to the end of the axis on all edges. Tests for right and left.
+- [x] Status island and `Pill::Layout` in a column. Test of the width.
+- [x] Translations in every file; version 0.6.103; changelog.
+- [x] Pictures in `fork.yml`: bar on the bottom and right, home, start, quick; Czech; dark and light.
+- [x] fmt, clippy and tests pass on GitHub; look at the pictures.
 
 ### Task 2: On the computer
 
-- [ ] `--try` with separate data, then install and set `edge = "right"`.
-- [ ] Work area, maximised window, desktop over the game, forced end, bottom and right again.
+- [x] `--try` with separate data, then install and set `edge = "right"`.
+- [x] Work area, maximised window, desktop over the game, forced end (only after a minute of running does it come back), bottom and right again.
