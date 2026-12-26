@@ -1737,7 +1737,7 @@ impl App {
             }
             What::Clips => self.open_clips(),
             What::Home => {
-                self.st.day = self.st.today();
+                (self.st.day, self.st.month) = (self.st.today(), self.st.cfg.home.whole_month);
                 self.st.now = util::local_now();
             }
             What::Quick(q) => {
@@ -2173,6 +2173,9 @@ impl App {
         }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();
+        }
+        if was.home.whole_month != now.home.whole_month {
+            self.st.month = now.home.whole_month;
         }
         if was.weather.town != now.weather.town {
             self.st.weather = None;

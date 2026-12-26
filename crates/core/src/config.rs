@@ -238,6 +238,8 @@ pub struct Home {
     pub todo: bool,
     pub notifications: bool,
     pub calendar: bool,
+    /// The calendar opens with the month, not with the week.
+    pub whole_month: bool,
     pub focus_minutes: i64,
 }
 
@@ -364,7 +366,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, whole_month: false, focus_minutes: 25 }
     }
 }
 impl Default for WeatherCfg {

@@ -21,6 +21,14 @@ fn tab(st: &State) -> Option<Tab> {
     let t = tabs(st);
     t.iter().copied().find(|x| *x == st.tab).or(t.first().copied())
 }
+#[test]
+fn the_calendar_opens_with_what_the_settings_say() {
+    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+    let mut cfg = smooth_core::config::Config::default();
+    assert_eq!(weeks(&State::new(cfg.clone(), look)), 1);
+    cfg.home.whole_month = true;
+    assert!(weeks(&State::new(cfg, look)) >= 4);
+}
 fn weeks(st: &State) -> usize {
     if !st.month {
         return 1;

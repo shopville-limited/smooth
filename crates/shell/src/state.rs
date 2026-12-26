@@ -451,6 +451,7 @@ impl State {
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
+        let month = cfg.home.whole_month;
         State {
             pal: Palette::new(true, accent, cfg.look.tint),
             cfg,
@@ -515,7 +516,7 @@ impl State {
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),
-            month: false,
+            month,
             drafts: Default::default(),
             field: None,
             results: vec![],

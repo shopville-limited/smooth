@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.104
+
+### New
+
+- The calendar can open with the whole month: *Settings → Home panel → Whole month*.
+
 ## 0.6.103
 
 ### New
