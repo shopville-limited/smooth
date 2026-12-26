@@ -505,7 +505,14 @@ impl App {
         // Keyboard users can have their pointer on an entirely different monitor.
         if let (Some(t), Some(screen)) = (self.st.tray.get(i).cloned(), self.screen(at.monitor)) {
             let point = |x: f32, y: f32| (screen.m.x + (x * screen.scale).round() as i32, screen.m.y + (y * screen.scale).round() as i32);
-            let (x, y) = point(at.x, at.y);
+            // Give the owner a point just inside the column. It places its own native menu.
+            let edge = self.st.cfg.bar.edge;
+            let (x, y) = if edge.vertical() && matches!(at.slot, Slot::Bar(smooth_core::config::Island::Tray)) {
+                edge.dock(screen.ctx.screen(), at.from.cy(), 0.0, crate::layout::STRIP + 4.0, 0.0).center_point()
+            } else {
+                (at.x, at.y)
+            };
+            let (x, y) = point(x, y);
             let ((left, top), (right, bottom)) = (point(at.from.x, at.from.y), point(at.from.right(), at.from.bottom()));
             // Some programs open their menu with the left button too.
             if c == tray::Click::Right || self.shown.panel.is_none() {

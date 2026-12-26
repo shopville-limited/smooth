@@ -3,6 +3,7 @@
 //! Before anything is hidden the original state is written to a file. As long as that file
 //! exists the taskbar is ours to restore: on exit, by the guard process, or on the next start.
 use crate::util::data_dir;
+use smooth_core::config::Edge;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -221,21 +222,22 @@ pub fn settle() {
 }
 
 /// The screen-edge rectangle a strip reserves on `m`.
-pub fn strip_rect(m: &crate::util::Monitor, top: bool, height: i32) -> RECT {
-    let h = height.max(0);
-    let (from, to) = if top { (m.y, m.y + h) } else { (m.y + m.h - h, m.y + m.h) };
-    RECT { left: m.x, top: from, right: m.x + m.w, bottom: to }
+pub fn strip_rect(m: &crate::util::Monitor, edge: Edge, thickness: i32) -> RECT {
+    let (left, top, right, bottom) = edge.strip((m.x, m.y, m.w, m.h), thickness);
+    RECT { left, top, right, bottom }
 }
 
 /// Whether `work` (`left, top, right, bottom`) still overlaps the reserved edge strip.
-pub fn strip_uncovered(work: (i32, i32, i32, i32), m: &crate::util::Monitor, top: bool, height: i32) -> bool {
-    if height <= 0 {
+pub fn strip_uncovered(work: (i32, i32, i32, i32), m: &crate::util::Monitor, edge: Edge, thickness: i32) -> bool {
+    if thickness <= 0 {
         return false;
     }
-    if top {
-        work.1 < m.y + height
-    } else {
-        work.3 > m.y + m.h - height
+    let strip = strip_rect(m, edge, thickness);
+    match edge {
+        Edge::Bottom => work.3 > strip.top,
+        Edge::Top => work.1 < strip.bottom,
+        Edge::Left => work.0 < strip.right,
+        Edge::Right => work.2 > strip.left,
     }
 }
 
@@ -261,17 +263,25 @@ impl Strip {
         });
         Strip { hwnd }
     }
-    pub fn set(&self, m: &crate::util::Monitor, top: bool, height: i32) {
-        let rc = strip_rect(m, top, height);
-        let edge = if top { ABE_TOP } else { ABE_BOTTOM };
+    pub fn set(&self, m: &crate::util::Monitor, edge: Edge, thickness: i32) {
+        let (side, rc) = (side(edge), strip_rect(m, edge, thickness));
         let hwnd = self.hwnd;
         ask(move || {
             let mut d = data(crate::util::hwnd(hwnd));
-            d.uEdge = edge;
+            d.uEdge = side;
             d.rc = rc;
             // No ABM_QUERYPOS: the bar's place is fixed, only the reservation matters.
             unsafe { SHAppBarMessage(ABM_SETPOS, &mut d) };
         });
+    }
+}
+
+fn side(edge: Edge) -> u32 {
+    match edge {
+        Edge::Bottom => ABE_BOTTOM,
+        Edge::Top => ABE_TOP,
+        Edge::Left => ABE_LEFT,
+        Edge::Right => ABE_RIGHT,
     }
 }
 impl Drop for Strip {
@@ -313,22 +323,27 @@ mod tests {
     }
 
     #[test]
-    fn strip_rect_and_work_area_check_top_and_bottom() {
+    fn strip_rect_and_work_area_check_every_edge() {
         let m = crate::util::Monitor { id: 1, name: String::new(), x: -1920, y: 120, w: 1920, h: 1200, scale: 1.0, primary: false };
-        let bottom = strip_rect(&m, false, 60);
+        let bottom = strip_rect(&m, Edge::Bottom, 60);
         assert_eq!((bottom.left, bottom.top, bottom.right, bottom.bottom), (-1920, 1260, 0, 1320));
-        let top = strip_rect(&m, true, 60);
+        let top = strip_rect(&m, Edge::Top, 60);
         assert_eq!((top.left, top.top, top.right, top.bottom), (-1920, 120, 0, 180));
 
         // Full monitor work area leaves the strip uncovered.
-        assert!(strip_uncovered((-1920, 120, 0, 1320), &m, false, 60));
-        assert!(strip_uncovered((-1920, 120, 0, 1320), &m, true, 60));
+        for &edge in Edge::ALL {
+            assert!(strip_uncovered((-1920, 120, 0, 1320), &m, edge, 60));
+        }
         // Exact reservation or extra space reserved by another bar is covered.
-        assert!(!strip_uncovered((-1920, 120, 0, 1260), &m, false, 60));
-        assert!(!strip_uncovered((-1920, 120, 0, 1200), &m, false, 60));
-        assert!(!strip_uncovered((-1920, 180, 0, 1320), &m, true, 60));
-        assert!(!strip_uncovered((-1920, 220, 0, 1320), &m, true, 60));
-        assert!(!strip_uncovered((-1920, 120, 0, 1320), &m, false, 0));
+        assert!(!strip_uncovered((-1920, 120, 0, 1260), &m, Edge::Bottom, 60));
+        assert!(!strip_uncovered((-1920, 120, 0, 1200), &m, Edge::Bottom, 60));
+        assert!(!strip_uncovered((-1920, 180, 0, 1320), &m, Edge::Top, 60));
+        assert!(!strip_uncovered((-1920, 220, 0, 1320), &m, Edge::Top, 60));
+        assert!(!strip_uncovered((-1860, 120, 0, 1320), &m, Edge::Left, 60));
+        assert!(!strip_uncovered((-1920, 120, -60, 1320), &m, Edge::Right, 60));
+        // The strip of the edge the bar has left does not count.
+        assert!(strip_uncovered((-1920, 120, 0, 1260), &m, Edge::Right, 60));
+        assert!(!strip_uncovered((-1920, 120, 0, 1320), &m, Edge::Bottom, 0));
     }
     #[test]
     #[ignore = "opens a window of Windows for a moment"]
@@ -343,6 +358,19 @@ mod tests {
             PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)).unwrap();
         }
     }
+    #[test]
+    fn strip_messages_pair_the_appbar_edge_with_its_desktop_rectangle() {
+        let m = crate::util::Monitor { id: 1, name: String::new(), x: -1280, y: -340, w: 1280, h: 960, scale: 1.0, primary: false };
+        let request = |edge| {
+            let r = strip_rect(&m, edge, 87);
+            (side(edge), [r.left, r.top, r.right, r.bottom])
+        };
+        assert_eq!(request(Edge::Left), (ABE_LEFT, [-1280, -340, -1193, 620]));
+        assert_eq!(request(Edge::Right), (ABE_RIGHT, [-87, -340, 0, 620]));
+        assert_eq!(request(Edge::Top), (ABE_TOP, [-1280, -340, 0, -253]));
+        assert_eq!(request(Edge::Bottom), (ABE_BOTTOM, [-1280, 533, 0, 620]));
+    }
+
     #[test]
     fn nobody_waits_for_an_explorer_that_does_not_answer() {
         let (tx, rx) = channel::<()>();

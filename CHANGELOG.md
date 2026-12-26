@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.103
+
+### New
+
+- The bar can stand upright on the left or right edge: *Settings → Bar → Place on the screen*. Panels open towards the middle of the screen.
+
 ## 0.6.102
 
 ### Fixed

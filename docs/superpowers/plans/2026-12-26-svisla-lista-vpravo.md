@@ -16,7 +16,7 @@
 
 ### Task 1: Merge and complete
 
-- [ ] Merge `pr335`; keep both sides, ours for everything newer than its base.
+- [x] Merge `pr335`; keep both sides, ours for everything newer than its base.
 - [ ] `layout::islands`: the desktop button goes to the end of the axis on all edges. Tests for right and left.
 - [ ] Status island and `Pill::Layout` in a column. Test of the width.
 - [ ] Translations in every file; version 0.6.103; changelog.

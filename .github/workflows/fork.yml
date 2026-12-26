@@ -38,8 +38,11 @@ jobs:
         run: |
           mkdir out && cp target/release/smooth.exe out && cd out
           ./smooth.exe --version
-          ./smooth.exe --render bar bar-dark.png cs
-          ./smooth.exe --render bar bar-light.png cs light
+          for t in dark light; do
+            l=$([ $t = light ] && echo light || true)
+            for e in bottom right; do ./smooth.exe --render bar bar-$e-$t.png cs edge=$e $l; done
+            for v in home start quick pill-layout; do ./smooth.exe --render $v $v-right-$t.png cs edge=right $l; done
+          done
           sha256sum -t smooth.exe > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
