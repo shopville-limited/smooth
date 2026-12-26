@@ -3,10 +3,13 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::NetworkManagement::IpHelper::*;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::Ioctl::*;
+use windows::Win32::System::Performance::*;
+use windows::Win32::System::Power::{CallNtPowerInformation, ProcessorInformation};
 use windows::Win32::System::ProcessStatus::*;
 use windows::Win32::System::SystemInformation::*;
 use windows::Win32::System::Threading::*;
@@ -25,6 +28,14 @@ pub struct Disk {
 pub struct Stats {
     /// 0–1.
     pub cpu: f32,
+    /// Effective CPU clock in MHz (0 if unavailable).
+    pub cpu_mhz: u32,
+    /// GPU utilization, 0–1.
+    pub gpu: f32,
+    /// Dedicated GPU VRAM in bytes.
+    pub vram_used: u64,
+    pub vram_total: u64,
+    pub gpu_name: String,
     pub mem_used: u64,
     pub mem_total: u64,
     pub disks: Vec<Disk>,
@@ -39,6 +50,16 @@ pub struct Process {
     pub memory: u64,
 }
 
+/// What a sample is wanted for besides the processor, the memory and the network.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Ask {
+    pub disks: bool,
+    pub disk_activity: bool,
+    pub gpu: bool,
+    /// The clock of the processor.
+    pub clock: bool,
+}
+
 #[derive(Default)]
 pub struct Sampler {
     cpu: (u64, u64),
@@ -49,6 +70,156 @@ pub struct Sampler {
     per_process: HashMap<u32, (u64, u64)>,
     process_total: u64,
     top_at: Option<Instant>,
+    pdh: Option<Pdh>,
+    pdh_tried: bool,
+    gpu_buf: Vec<u64>,
+    /// Memory and name of the graphics card. It does not change, and asking can wake it.
+    gpu: Option<(u64, String)>,
+}
+
+struct Pdh {
+    query: PDH_HQUERY,
+    cpu_perf: PDH_HCOUNTER,
+    gpu_eng: PDH_HCOUNTER,
+    gpu_mem: PDH_HCOUNTER,
+    base_mhz: u32,
+}
+
+unsafe impl Send for Pdh {}
+
+impl Drop for Pdh {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = PdhCloseQuery(self.query);
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct ProcessorPowerInfo {
+    number: u32,
+    max_mhz: u32,
+    current_mhz: u32,
+    mhz_limit: u32,
+    max_idle_state: u32,
+    current_idle_state: u32,
+}
+
+fn cpu_power() -> (u32, u32) {
+    let mut sys = SYSTEM_INFO::default();
+    unsafe { GetSystemInfo(&mut sys) };
+    let n = sys.dwNumberOfProcessors.max(1) as usize;
+    let mut info = vec![ProcessorPowerInfo::default(); n];
+    let status = unsafe { CallNtPowerInformation(ProcessorInformation, None, 0, Some(info.as_mut_ptr() as _), (n * size_of::<ProcessorPowerInfo>()) as u32) };
+    if status.is_err() {
+        return (0, 0);
+    }
+    let first = info[0];
+    (first.max_mhz, first.current_mhz)
+}
+
+impl Pdh {
+    fn open() -> Option<Self> {
+        unsafe {
+            let mut query = PDH_HQUERY::default();
+            if PdhOpenQueryW(None, 0, &mut query) != 0 {
+                return None;
+            }
+            let mut cpu_perf = PDH_HCOUNTER::default();
+            let mut gpu_eng = PDH_HCOUNTER::default();
+            let mut gpu_mem = PDH_HCOUNTER::default();
+            let _ = PdhAddEnglishCounterW(query, &HSTRING::from(r"\Processor Information(_Total)\% Processor Performance"), 0, &mut cpu_perf);
+            let _ = PdhAddEnglishCounterW(query, &HSTRING::from(r"\GPU Engine(*)\Utilization Percentage"), 0, &mut gpu_eng);
+            let _ = PdhAddEnglishCounterW(query, &HSTRING::from(r"\GPU Adapter Memory(*)\Dedicated Usage"), 0, &mut gpu_mem);
+            // Prime rate counters so the next sample has a baseline.
+            let _ = PdhCollectQueryData(query);
+            let (base_mhz, _) = cpu_power();
+            Some(Self { query, cpu_perf, gpu_eng, gpu_mem, base_mhz })
+        }
+    }
+    fn read(&mut self, buf: &mut Vec<u64>) -> (u32, f32, u64) {
+        unsafe {
+            if PdhCollectQueryData(self.query) != 0 {
+                return (0, 0.0, 0);
+            }
+            let mut val = PDH_FMT_COUNTERVALUE::default();
+            let cpu_mhz = if !self.cpu_perf.is_invalid() && self.base_mhz > 0 && PdhGetFormattedCounterValue(self.cpu_perf, PDH_FMT_DOUBLE, None, &mut val) == 0 {
+                (self.base_mhz as f64 * (val.Anonymous.doubleValue / 100.0)).round().clamp(0.0, u32::MAX as f64) as u32
+            } else {
+                cpu_power().1
+            };
+            let gpu = if !self.gpu_eng.is_invalid() {
+                let (mut size, mut count) = (0u32, 0u32);
+                let _ = PdhGetFormattedCounterArrayW(self.gpu_eng, PDH_FMT_DOUBLE, &mut size, &mut count, None);
+                if size > 0 {
+                    buf.resize((size as usize).div_ceil(8), 0);
+                    if PdhGetFormattedCounterArrayW(self.gpu_eng, PDH_FMT_DOUBLE, &mut size, &mut count, Some(buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W)) == 0 {
+                        let items = std::slice::from_raw_parts(buf.as_ptr() as *const PDH_FMT_COUNTERVALUE_ITEM_W, count as usize);
+                        busiest(items.iter().filter(|it| it.FmtValue.CStatus == 0 && !it.szName.is_null()).map(|it| (it.szName.to_string().unwrap_or_default(), it.FmtValue.Anonymous.doubleValue)))
+                    } else {
+                        0.0
+                    }
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            };
+            // System-wide dedicated GPU memory usage (unlike DXGI QueryVideoMemoryInfo, which is per-process).
+            let vram_used = if !self.gpu_mem.is_invalid() {
+                let (mut size, mut count) = (0u32, 0u32);
+                let _ = PdhGetFormattedCounterArrayW(self.gpu_mem, PDH_FMT_DOUBLE, &mut size, &mut count, None);
+                if size > 0 {
+                    buf.resize((size as usize).div_ceil(8), 0);
+                    if PdhGetFormattedCounterArrayW(self.gpu_mem, PDH_FMT_DOUBLE, &mut size, &mut count, Some(buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W)) == 0 {
+                        let items = std::slice::from_raw_parts(buf.as_ptr() as *const PDH_FMT_COUNTERVALUE_ITEM_W, count as usize);
+                        items.iter().filter(|it| it.FmtValue.CStatus == 0).map(|it| it.FmtValue.Anonymous.doubleValue.max(0.0) as u64).max().unwrap_or(0)
+                    } else {
+                        0
+                    }
+                } else {
+                    0
+                }
+            } else {
+                0
+            };
+            (cpu_mhz, gpu, vram_used)
+        }
+    }
+}
+
+/// The load of the busiest engine of a graphics card, 0–1, which is what Task Manager shows. Every
+/// process has its own counter for every engine: `pid_4_luid_0x0_0x1_phys_0_eng_0_engtype_3D`.
+fn busiest(list: impl Iterator<Item = (String, f64)>) -> f32 {
+    let mut engines: HashMap<String, f64> = HashMap::new();
+    for (name, v) in list {
+        let engine = name.find("luid_").map_or(name.as_str(), |at| &name[at..]);
+        *engines.entry(engine.to_owned()).or_default() += v.max(0.0);
+    }
+    (engines.into_values().fold(0.0, f64::max) / 100.0).clamp(0.0, 1.0) as f32
+}
+
+/// Dedicated VRAM capacity in bytes and name for the primary hardware GPU via DXGI.
+fn gpu_info() -> (u64, String) {
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return (0, String::new()) };
+        let mut best = (0u64, String::new());
+        let mut i = 0u32;
+        while let Ok(adapter) = factory.EnumAdapters1(i) {
+            i += 1;
+            let Ok(desc) = adapter.GetDesc1() else { continue };
+            if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+                continue;
+            }
+            let total = desc.DedicatedVideoMemory as u64;
+            if total > best.0 {
+                let end = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
+                best = (total, String::from_utf16_lossy(&desc.Description[..end]));
+            }
+        }
+        best
+    }
 }
 
 fn ft(t: FILETIME) -> u64 {
@@ -64,7 +235,7 @@ fn cpu_times() -> (u64, u64) {
 }
 
 impl Sampler {
-    pub fn sample(&mut self, disks: bool, disk_activity: bool) -> Stats {
+    pub fn sample(&mut self, ask: Ask) -> Stats {
         let (idle, total) = cpu_times();
         let (di, dt) = (idle.saturating_sub(self.cpu.0), total.saturating_sub(self.cpu.1));
         let first = self.cpu.1 == 0;
@@ -81,13 +252,39 @@ impl Sampler {
             (down, up) = (rx.saturating_sub(r0) as f64 / s, tx.saturating_sub(t0) as f64 / s);
         }
         self.net = Some((rx, tx, now));
-        let mut list = if disks { self::disks() } else { vec![] };
-        if disk_activity && !list.is_empty() {
+        let mut list = if ask.disks { self::disks() } else { vec![] };
+        if ask.disk_activity && !list.is_empty() {
             self.activity(&mut list);
         } else {
             self.drives.clear();
         }
-        Stats { cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 }, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up }
+        // The counters cost something, so they are open only while something shows them.
+        if !ask.gpu && !ask.clock {
+            self.pdh = None;
+            self.pdh_tried = false;
+        } else if !self.pdh_tried {
+            self.pdh_tried = true;
+            self.pdh = Pdh::open();
+        }
+        let (cpu_mhz, gpu, vram_used) = match self.pdh.as_mut() {
+            Some(p) => p.read(&mut self.gpu_buf),
+            None if ask.clock => (cpu_power().1, 0.0, 0),
+            None => (0, 0.0, 0),
+        };
+        let (vram_total, gpu_name) = if ask.gpu { self.gpu.get_or_insert_with(gpu_info).clone() } else { Default::default() };
+        Stats {
+            cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 },
+            cpu_mhz,
+            gpu,
+            vram_used,
+            vram_total,
+            gpu_name,
+            mem_used: m.ullTotalPhys - m.ullAvailPhys,
+            mem_total: m.ullTotalPhys,
+            disks: list,
+            down,
+            up,
+        }
     }
 
     /// Partitions of one drive share its activity, as in Task Manager.
@@ -236,6 +433,27 @@ pub fn disks() -> Vec<Disk> {
 mod tests {
     use super::*;
     #[test]
+    fn the_graphics_card_is_as_busy_as_its_busiest_engine() {
+        let of = |l: &[(&str, f64)]| busiest(l.iter().map(|(n, v)| (n.to_string(), *v)));
+        let (game, video, other) = ("pid_1_luid_0x0_0x1_phys_0_eng_0_engtype_3D", "pid_1_luid_0x0_0x1_phys_0_eng_5_engtype_VideoDecode", "pid_2_luid_0x0_0x1_phys_0_eng_0_engtype_3D");
+        assert_eq!(of(&[]), 0.0);
+        // Processes on one engine add up, engines and cards do not.
+        assert_eq!(of(&[(game, 50.0), (other, 25.0), (video, 60.0)]), 0.75);
+        assert_eq!(of(&[(game, 50.0), ("pid_1_luid_0x0_0x2_phys_0_eng_0_engtype_3D", 40.0)]), 0.5);
+        assert_eq!(of(&[(game, 80.0), (other, 80.0)]), 1.0);
+    }
+    #[test]
+    fn counters_are_open_only_while_they_are_shown() {
+        let mut s = Sampler::default();
+        for _ in 0..2 {
+            let now = s.sample(Ask { gpu: true, clock: true, ..Default::default() });
+            assert!((0.0..=1.0).contains(&now.gpu));
+        }
+        let now = s.sample(Ask::default());
+        assert!(s.pdh.is_none() && !s.pdh_tried);
+        assert_eq!((now.gpu, now.cpu_mhz, now.vram_total), (0.0, 0, 0));
+    }
+    #[test]
     fn activity_is_the_time_not_idle() {
         assert_eq!(busy((0, 0), (75, 100)), 0.25);
         assert_eq!(busy((50, 100), (50, 200)), 1.0);
@@ -261,7 +479,7 @@ mod tests {
     fn sample_skips_disks_and_clears_drive_history_when_unused() {
         let mut s = Sampler::default();
         s.drives.insert(0, (10, 20));
-        let out = s.sample(false, false);
+        let out = s.sample(Ask::default());
         assert!(out.disks.is_empty());
         assert!(s.drives.is_empty());
     }

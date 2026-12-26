@@ -28,7 +28,8 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let n = st.tasks_on(ctx.monitor).len();
     let slot = bar::app_slot(edge, *ctx);
     loop {
-        let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
+        let shared = items.windows(2).filter(|p| joined(st, p[0].kind, p[1].kind)).count() as f32 * GAP;
+        let others = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum::<f32>() - shared;
         let (least, room) = (10.0 + slot, line.w - MARGIN * 2.0 - others);
         ctx.apps = fit_apps(n, slot, least, room);
         if ctx.apps >= n.min(4) && room >= least {
@@ -44,6 +45,11 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     }
     // At the end of the bar, the button for the desktop goes to the corner. The rest stays in the middle.
     let corner = items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (line.w - MARGIN - i.w).floor(), w: i.w });
+    // Nothing comes between two that share their glass: the first gives its gap away until all are placed.
+    let near: Vec<Island> = items.windows(2).filter(|p| joined(st, p[0].kind, p[1].kind)).map(|p| p[0].kind).collect();
+    for i in items.iter_mut().filter(|i| near.contains(&i.kind)) {
+        i.w -= GAP;
+    }
     let mut placed = row(&items, line.w, GAP);
     let corner = corner.filter(|c| {
         let room = placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x);
@@ -64,6 +70,10 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         let span = length(s).min((line.w - 2.0 * MARGIN).max(1.0));
         placed = grow(&placed, i, span, hold, line.w, GAP, MARGIN);
     }
+    for p in placed.iter_mut().filter(|p| near.contains(&p.kind)) {
+        p.w += GAP;
+    }
+    placed.retain(|p| p.x + p.w <= line.w - MARGIN || !near.contains(&p.kind));
     // Like everything next to a panel, it leaves when there is no room for both.
     placed.extend(corner.filter(|c| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x)));
     let place = |p: Placed<Island>| {
@@ -78,6 +88,28 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         (p.kind, edge.dock(ctx.screen(), line.x + p.x, p.w, inset, thickness))
     };
     placed.into_iter().map(place).collect()
+}
+
+fn joined(st: &State, a: Island, b: Island) -> bool {
+    st.cfg.bar.joined && a.reading() && b.reading()
+}
+
+/// The islands that share one piece of glass, and where it is. One that is being dragged has its own.
+pub fn joints(st: &State, places: &[(Island, Rect)], held: Option<Island>) -> Vec<(Vec<Island>, Rect)> {
+    let edge = st.cfg.bar.edge;
+    let mut out: Vec<(Vec<Island>, Rect)> = vec![];
+    for (i, r) in places.iter().filter(|p| st.cfg.bar.joined && p.0.reading() && Some(p.0) != held) {
+        let r = edge.project(*r);
+        match out.last_mut() {
+            Some((list, all)) if (all.right() - r.x).abs() < 0.5 => {
+                list.push(*i);
+                all.w = r.right() - all.x;
+            }
+            _ => out.push((vec![*i], r)),
+        }
+    }
+    out.retain(|j| j.0.len() > 1);
+    out.into_iter().map(|(list, r)| (list, edge.project(r))).collect()
 }
 
 /// Distance to the far side of the work area, measured from the physical screen edge.
@@ -176,6 +208,37 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn readings_side_by_side_share_their_glass() {
+        use Island::*;
+        let sh = shared();
+        for &edge in Edge::ALL {
+            let (mut ctx, mut st) = screen(1920.0, 1440.0);
+            st.cfg.bar.edge = edge;
+            st.cfg.bar.order = vec![Disk, Memory, Cpu, Gpu, Status, Pill, Apps, Ai];
+            let apart = islands(&st, &sh, &mut ctx, None);
+            assert!(joints(&st, &apart, None).is_empty());
+            st.cfg.bar.joined = true;
+            let v = islands(&st, &sh, &mut ctx, None);
+            let line: Vec<Rect> = v.iter().map(|p| edge.project(p.1)).collect();
+            for k in 0..v.len() - 1 {
+                assert_eq!(line[k + 1].x - line[k].right(), if k < 3 { 0.0 } else { GAP }, "{edge:?} after {:?}", v[k].0);
+            }
+            // Only the gaps change, never an island.
+            assert!(v.iter().zip(&apart).all(|(a, b)| (a.0, a.1.w, a.1.h) == (b.0, b.1.w, b.1.h)));
+            let all = joints(&st, &v, None);
+            assert_eq!(all.len(), 1);
+            assert_eq!(all[0].0, [Disk, Memory, Cpu, Gpu]);
+            let r = edge.project(all[0].1);
+            assert_eq!((r.x, r.right()), (line[0].x, line[3].right()));
+            // A dragged one leaves, and what is left on its own has its own glass.
+            assert_eq!(joints(&st, &v, Some(Memory)).iter().map(|j| j.0.clone()).collect::<Vec<_>>(), [vec![Cpu, Gpu]]);
+            st.cfg.bar.order = vec![Disk, Status, Memory, Pill, Cpu, Gpu, Apps];
+            let v = islands(&st, &sh, &mut ctx, None);
+            assert_eq!(joints(&st, &v, None).iter().map(|j| j.0.clone()).collect::<Vec<_>>(), [vec![Cpu, Gpu]]);
         }
     }
 

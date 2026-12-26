@@ -41,7 +41,8 @@ jobs:
           for t in dark light; do
             l=$([ $t = light ] && echo light || true)
             for e in bottom right; do ./smooth.exe --render bar bar-$e-$t.png cs edge=$e $l; done
-            for v in home month start quick pill-layout; do ./smooth.exe --render $v $v-right-$t.png cs edge=right $l; done
+            for v in bar-joined; do ./smooth.exe --render $v $v-right-$t.png cs edge=right scale=1.5 $l; done
+            for v in home month start quick pill-layout widget-gpu; do ./smooth.exe --render $v $v-right-$t.png cs edge=right $l; done
           done
           sha256sum -t smooth.exe > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4

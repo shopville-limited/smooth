@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Edge, Island};
+use smooth_core::config::{Ai, Count, CpuShows, Detail, DiskShows, Edge, GpuShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
@@ -125,7 +125,18 @@ fn detail(st: &State, i: Island) -> String {
             _ => String::new(),
         },
         Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(s.mem_used as f32 / s.mem_total as f32), bytes(s.mem_used)),
-        Island::Cpu => percent(s.cpu),
+        Island::Cpu => {
+            if st.cfg.bar.cpu == CpuShows::Both && s.cpu_mhz > 0 {
+                format!("{}  {:.1} GHz", percent(s.cpu), s.cpu_mhz as f32 / 1000.0)
+            } else {
+                percent(s.cpu)
+            }
+        }
+        Island::Gpu => match st.cfg.bar.gpu {
+            GpuShows::Usage => percent(s.gpu),
+            GpuShows::Memory => bytes(s.vram_used),
+            GpuShows::Both => format!("{}  {}", percent(s.gpu), bytes(s.vram_used)),
+        },
         Island::Disk => s.disks.first().map_or(String::new(), |d| match st.cfg.bar.disk {
             DiskShows::Free => format!("{}: {}", d.letter, tr("{} free").replace("{}", &bytes(d.free))),
             DiskShows::Activity => format!("{}: {}", d.letter, tr("{} active").replace("{}", &percent(d.busy))),
@@ -175,6 +186,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         }),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
+        Island::Gpu => w("GPU"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
@@ -469,6 +481,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.icon(g::CPU, 15.0, c.dim);
             f.gap(7.0);
             f.sized(&percent(v), "88%", 13.0, 600, c.text);
+            if st.cfg.bar.cpu == CpuShows::Both && st.stats.cpu_mhz > 0 {
+                f.gap(6.0);
+                f.sized(&format!("{:.1} GHz", st.stats.cpu_mhz as f32 / 1000.0), "8.8 GHz", 12.5, 400, c.dim);
+            }
             f.gap(8.0);
             f.add(52.0, |ui, r| {
                 let mut h: Vec<f32> = st.cpu.iter().copied().collect();
@@ -477,6 +493,32 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
                 ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
             });
+        }
+        Island::Gpu => {
+            let s = &st.stats;
+            let show_pct = matches!(st.cfg.bar.gpu, GpuShows::Usage | GpuShows::Both);
+            let show_mem = matches!(st.cfg.bar.gpu, GpuShows::Memory | GpuShows::Both);
+            f.icon(g::SPEED, 15.0, c.dim);
+            f.gap(7.0);
+            if show_pct {
+                f.sized(&percent(s.gpu), "88%", 13.0, 600, c.text);
+            }
+            if show_pct && show_mem {
+                f.gap(6.0);
+            }
+            if show_mem {
+                f.sized(&bytes(s.vram_used), "88.8 GB", 12.5, if show_pct { 400 } else { 600 }, if show_pct { c.dim } else { c.text });
+            }
+            if show_pct {
+                f.gap(8.0);
+                f.add(52.0, |ui, r| {
+                    let mut h: Vec<f32> = st.gpu.iter().copied().collect();
+                    while h.len() < 30 {
+                        h.insert(0, 0.0);
+                    }
+                    ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, s.gpu), true);
+                });
+            }
         }
         Island::Disk => {
             let d = st.stats.disks.first().cloned().unwrap_or_default();
@@ -571,7 +613,7 @@ fn column_widget(f: &mut Flow, st: &State, i: Island) {
     let amount = |v| bytes(v).replace(' ', "").trim_end_matches('B').to_owned();
     f.gap(8.0);
     match i {
-        Island::Memory | Island::Cpu | Island::Disk => {
+        Island::Memory | Island::Cpu | Island::Gpu | Island::Disk => {
             let (glyph, v, value) = match i {
                 Island::Memory => {
                     let v = s.mem_used as f32 / s.mem_total.max(1) as f32;
@@ -584,11 +626,18 @@ fn column_widget(f: &mut Flow, st: &State, i: Island) {
                         DiskShows::Activity => (g::DISK, d.busy, percent(d.busy)),
                     }
                 }
+                Island::Gpu => match st.cfg.bar.gpu {
+                    GpuShows::Memory => (g::SPEED, s.vram_used as f32 / s.vram_total.max(1) as f32, amount(s.vram_used)),
+                    _ => (g::SPEED, s.gpu, percent(s.gpu)),
+                },
                 _ => (g::CPU, s.cpu, percent(s.cpu)),
             };
             gauge(f, v, glyph);
             f.gap(2.0);
             f.line(&value, 11.0, 600, c.text);
+            if i == Island::Gpu && st.cfg.bar.gpu == GpuShows::Both {
+                f.line(&amount(s.vram_used), 10.0, 400, c.dim);
+            }
         }
         Island::Network => {
             for (arrow, v) in [("↓", s.down), ("↑", s.up)] {
@@ -650,6 +699,17 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
     }
 }
 
+/// How far an app's icon moves off the middle, and where its mark lies: distance from the side and
+/// thickness. A large icon leaves the mark less room, but they never touch.
+fn mark(icon: f32) -> (f32, f32, f32) {
+    let spare = (H - icon) / 2.0;
+    if spare >= 6.0 {
+        return (1.0, 2.6, 3.4);
+    }
+    let (shift, thick) = (1.5, 2.8);
+    (shift, (spare + shift - 1.0 - thick).min(2.6), thick)
+}
+
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let edge = f.edge;
@@ -659,6 +719,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         r.center(w, h)
     };
     let icon = st.cfg.bar.icon_size;
+    let (shift, inset, thick) = mark(icon);
     f.gap(5.0);
     f.add(slot, |ui, r| {
         let a = button(r, 36.0, 32.0);
@@ -680,7 +741,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.tip = Some(name.clone());
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
-            let icon = if edge.vertical() { r.center(icon, icon).offset(edge.inward(), 0.0) } else { r.center(icon, icon).offset(0.0, -1.0) };
+            let icon = if edge.vertical() { r.center(icon, icon).offset(edge.inward() * shift, 0.0) } else { r.center(icon, icon).offset(0.0, -shift) };
             let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
             let draw = match ui.st.icon(key) {
                 Some(b) => Drawn::Icon(b, 1.0),
@@ -702,7 +763,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 } else {
                     c.faint
                 };
-                let dot = if edge.vertical() { edge.dock(r, r.cy() - w / 2.0, w, 2.6, 3.4) } else { rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4) };
+                let dot = if edge.vertical() { edge.dock(r, r.cy() - w / 2.0, w, inset, thick) } else { rect(r.cx() - w / 2.0, r.bottom() - inset - thick, w, thick) };
                 ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: dot, draw: Drawn::Dot(col), magnify: false });
             }
         });
@@ -1090,6 +1151,17 @@ mod tests {
         assert_eq!(width(&st), none);
     }
 
+    #[test]
+    fn an_icon_never_touches_the_mark_of_its_app() {
+        use smooth_core::config::Bar;
+        for icon in Bar::ICON_SIZE_MIN as u32..=Bar::ICON_SIZE_MAX as u32 {
+            let (shift, inset, thick) = mark(icon as f32);
+            let spare = (H - icon as f32) / 2.0;
+            assert!(inset >= 1.0 && inset + thick + 0.9 <= spare + shift, "{icon}: {inset} {thick}");
+            assert!(spare - shift >= 2.0, "{icon} stays on the glass");
+        }
+        assert_eq!(mark(26.0), (1.0, 2.6, 3.4), "the usual size looks as before");
+    }
     #[test]
     fn codes_are_split_in_half() {
         assert_eq!(super::spaced("482913"), "482 913");

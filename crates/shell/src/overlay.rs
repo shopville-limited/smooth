@@ -6,6 +6,7 @@ use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
+use smooth_compose::glass::{Glass, Shape};
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Axis, Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
@@ -132,6 +133,13 @@ pub enum Slot {
     Bar(Island),
 }
 
+struct Joint {
+    of: Vec<Island>,
+    rect: Rect,
+    glass: Glass,
+    carrier: Carrier,
+}
+
 pub struct Overlay {
     pub m: Monitor,
     pub scale: f32,
@@ -156,6 +164,8 @@ pub struct Overlay {
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
+    /// Glass under islands that share it.
+    joints: Vec<Joint>,
     pop: Option<Surface>,
     sheet: Option<Surface>,
     menu: Option<Surface>,
@@ -224,6 +234,7 @@ impl Overlay {
             strip_at: None,
             bar: vec![],
             carriers: vec![],
+            joints: vec![],
             pop: None,
             sheet: None,
             menu: None,
@@ -279,6 +290,9 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
+        }
+        for j in &self.joints {
+            j.glass.style(&self.style, &st.pal)?;
         }
         self.target = None;
         Ok(())
@@ -422,6 +436,8 @@ impl Overlay {
             self.leaving.push((s, c));
         }
 
+        self.join(st, motion, layout::joints(st, &places, held.map(|h| h.1)), panel.is_none(), unseen)?;
+
         if first {
             self.carry(st, motion, None, |i| self.side.shows(i).then_some(true));
         }
@@ -484,6 +500,42 @@ impl Overlay {
         Ok(())
     }
 
+    /// Put one piece of glass under the islands that share it, and take away their own.
+    fn join(&mut self, st: &State, motion: Motion, list: Vec<(Vec<Island>, Rect)>, resting: bool, unseen: bool) -> Result<()> {
+        // New on an empty bar, it comes in with the others.
+        let first = self.carriers.iter().all(|c| c.1.stowed());
+        while self.joints.len() > list.len() {
+            if let Some(j) = self.joints.pop() {
+                self.bars.Children()?.Remove(&j.carrier.visual)?;
+            }
+        }
+        for (i, s) in &self.bar {
+            s.glass.bare(list.iter().any(|j| j.0.contains(i)))?;
+        }
+        for (k, (of, r)) in list.into_iter().enumerate() {
+            let shape = Shape { rect: px(r, self.scale), radius: views::radius(&What::Island(of[0]), r) * self.scale };
+            if let Some(j) = self.joints.get_mut(k) {
+                // On the spring of the islands, so that they stay together.
+                let spring = if resting && r.w <= j.rect.w && r.h <= j.rect.h { motion.retreat() } else { motion.panel() };
+                j.glass.move_to(shape, spring.filter(|_| !unseen))?;
+                (j.of, j.rect) = (of, r);
+                continue;
+            }
+            let glass = Glass::new(&self.gfx, (self.m.w as f32, self.m.h as f32))?;
+            glass.style(&self.style, &st.pal)?;
+            let anchor = st.cfg.bar.edge.anchor();
+            glass.set_anchor(anchor.0, anchor.1)?;
+            glass.move_to(shape, None)?;
+            glass.show()?;
+            let carrier = Carrier::new(&self.gfx, &glass)?;
+            self.bars.Children()?.InsertAtBottom(&carrier.visual)?;
+            if first || !self.side.shows(of[0]) {
+                carrier.stow()?;
+            }
+            self.joints.push(Joint { of, rect: r, glass, carrier });
+        }
+        Ok(())
+    }
     /// The picture of a carried window, if any of it is on this screen.
     fn card(&self, c: &Cargo) -> Option<Rect> {
         let (x, y) = self.point(c.at.0 - self.m.x, c.at.1 - self.m.y);
@@ -633,6 +685,10 @@ impl Overlay {
             let r = px(r, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
+        for j in self.joints.iter().filter(|j| self.interactive(j.of[0])) {
+            let r = px(j.rect, k);
+            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&What::Island(j.of[0]), j.rect) * k) as i32));
+        }
         for s in self.bar.iter().filter(|b| self.interactive(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect) * k) as i32));
@@ -767,13 +823,16 @@ impl Overlay {
                 (a.x - at).max(at - a.right()).max(0.0)
             }
         };
-        let list: Vec<_> = self.bar.iter().filter_map(|(i, s)| Some((*i, s, &self.carriers.iter().find(|c| c.0 == *i)?.1, which(*i)?))).collect();
-        let (first, last) = list.iter().map(|l| far(l.1.rect)).fold((f32::MAX, 0.0f32), |a, f| (a.0.min(f), a.1.max(f)));
+        // What shares its glass moves with it, as one.
+        let whole = |i: Island, r: Rect| self.joints.iter().find(|j| j.of.contains(&i)).map_or(r, |j| j.rect);
+        let islands = self.bar.iter().filter_map(|(i, s)| Some((*i, Some(s), whole(*i, s.rect), &self.carriers.iter().find(|c| c.0 == *i)?.1, which(*i)?)));
+        let list: Vec<_> = islands.chain(self.joints.iter().filter_map(|j| Some((j.of[0], None, j.rect, &j.carrier, which(j.of[0])?)))).collect();
+        let (first, last) = list.iter().map(|l| far(l.2)).fold((f32::MAX, 0.0f32), |a, f| (a.0.min(f), a.1.max(f)));
         let mut longest = Duration::ZERO;
-        for (i, s, c, on) in list {
-            let f = far(s.rect);
+        for (i, s, r, c, on) in list {
+            let f = far(r);
             // Gathered under the pointer, from where they spread out.
-            let a = edge.project(s.rect);
+            let a = edge.project(r);
             let pull = if self.alone { 0.0 } else { ((at - a.cx()) * 0.24).clamp(-150.0, 150.0) * self.scale };
             let away = |along, scale| {
                 let outward = -edge.inward() * (a.h + layout::MARGIN).max(76.0) * self.scale;
@@ -782,7 +841,7 @@ impl Overlay {
             };
             let _ = if on {
                 let after = motion.wave(f - first);
-                if i == Island::Apps {
+                if let Some(s) = s.filter(|_| i == Island::Apps) {
                     let _ = s.page.emerge(&cx, at - a.x, after);
                 }
                 // What grows from less swings further, so the place of the pointer stands out.

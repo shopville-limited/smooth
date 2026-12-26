@@ -3,6 +3,17 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.106
+
+### New
+
+- An island for the graphics card: how busy it is, and with a click its history and memory. *Settings → Bar → Islands → GPU*.
+- Disk, memory, processor and graphics card can share one background: *Settings → Bar → Join the readings*.
+
+### Better
+
+- Large app icons no longer touch the mark of an open app.
+
 ## 0.6.105
 
 ### Changed

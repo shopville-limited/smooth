@@ -104,6 +104,7 @@ pub struct Glass {
     visible: Cell<bool>,
     pressed: Cell<bool>,
     lifted: Cell<(Axis, f32)>,
+    bare: Cell<bool>,
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
@@ -180,6 +181,7 @@ impl Glass {
             visible: Cell::new(false),
             pressed: Cell::new(false),
             lifted: Cell::new((Axis::Y, 0.0)),
+            bare: Cell::new(false),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
         })
@@ -259,6 +261,15 @@ impl Glass {
         let r = s.shadow_reach;
         self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
         self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
+    }
+
+    /// Only the content, for a piece that lies on glass it shares with others.
+    pub fn bare(&self, on: bool) -> Result<()> {
+        if self.bare.replace(on) == on {
+            return Ok(());
+        }
+        [&self.backdrop, &self.tint, &self.shadow].iter().try_for_each(|v| v.SetIsVisible(!on))?;
+        self.rim.SetIsVisible(!on)
     }
 
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {

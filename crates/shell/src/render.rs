@@ -168,6 +168,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Windows(id.into())
         }
         "carried" => What::Carried(61),
+        "bar-joined" => {
+            st.cfg.bar.order = vec![Island::Disk, Island::Memory, Island::Cpu, Island::Gpu, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::ShowDesktop];
+            (st.cfg.bar.joined, st.cfg.bar.icon_size) = (true, 31.0);
+            return Some(vec![]);
+        }
         "quick" => What::Quick(Quick::Main),
         "tray-quick" | "tray-pins" | "tray-bar" => {
             for (id, label) in [
@@ -504,10 +509,17 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         match list.first() {
             None => {
                 let all = layout::islands(st, sh, &mut ctx, None);
+                let joints = layout::joints(st, &all, None);
+                for (of, r) in &joints {
+                    let r = r.offset(-crop.x, -crop.y);
+                    glass(p, st, r, views::radius(&What::Island(of[0]), r));
+                }
                 for (i, r) in all {
                     let r = r.offset(-crop.x, -crop.y);
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r));
+                    if !joints.iter().any(|j| j.0.contains(&i)) {
+                        glass(p, st, r, views::radius(&what, r));
+                    }
                     view(p, st, ctx, &what, r);
                 }
             }
@@ -652,7 +664,19 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.plans = vec![os::power::Plan { id: 1, name: "Balanced".into(), active: true }, os::power::Plan { id: 2, name: "High performance".into(), active: false }];
     const GB: u64 = 1 << 30;
     let disk = |letter, label: &str, free, total, busy| os::stats::Disk { letter, label: label.into(), free: free * GB, total: total * GB, busy };
-    st.stats = os::stats::Stats { cpu: 0.41, mem_used: 27 * GB, mem_total: 32 * GB, disks: vec![disk('C', "", 296, 953, 0.23), disk('D', "Games", 120, 1862, 0.04)], down: 1.4e6, up: 9.2e4 };
+    st.stats = os::stats::Stats {
+        cpu: 0.41,
+        cpu_mhz: 4200,
+        gpu: 0.34,
+        vram_used: 6 * GB,
+        vram_total: 12 * GB,
+        gpu_name: "Radeon RX 7900 XTX".into(),
+        mem_used: 27 * GB,
+        mem_total: 32 * GB,
+        disks: vec![disk('C', "", 296, 953, 0.23), disk('D', "Games", 120, 1862, 0.04)],
+        down: 1.4e6,
+        up: 9.2e4,
+    };
     st.cpu = (0..60).map(|i| 0.25 + 0.2 * (i as f32 * 0.35).sin().abs() + if i % 13 == 0 { 0.25 } else { 0.0 }).collect();
     st.traffic = (0..60).map(|i| (6e5 + 5e5 * (i as f32 * 0.3).sin(), 1e5 + 8e4 * (i as f32 * 0.5).cos())).collect();
     st.top = [("explorer", 0.12, 900), ("notepad", 0.06, 420), ("regedit", 0.02, 300), ("write", 0.01, 210), ("hh", 0.01, 120), ("splwow64", 0.0, 80)]

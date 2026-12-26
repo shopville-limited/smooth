@@ -49,6 +49,14 @@ choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
+choice!(
+    /// What the processor island tells.
+    CpuShows { Usage, Both }
+);
+choice!(
+    /// What the GPU island tells.
+    GpuShows { Usage, Memory, Both }
+);
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -97,6 +105,7 @@ pub enum Island {
     Apps,
     Memory,
     Cpu,
+    Gpu,
     Disk,
     Network,
     Ai,
@@ -114,6 +123,7 @@ impl Island {
         Island::Apps,
         Island::Memory,
         Island::Cpu,
+        Island::Gpu,
         Island::Disk,
         Island::Network,
         Island::Ai,
@@ -126,6 +136,10 @@ impl Island {
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
+    }
+    /// A reading of the computer, which can share its glass with others.
+    pub fn reading(self) -> bool {
+        matches!(self, Island::Disk | Island::Memory | Island::Cpu | Island::Gpu)
     }
 }
 
@@ -202,6 +216,10 @@ pub struct Bar {
     /// Show the language of the keyboard when there are several.
     pub language: bool,
     pub disk: DiskShows,
+    pub cpu: CpuShows,
+    pub gpu: GpuShows,
+    /// The readings of the computer that stand side by side share one piece of glass.
+    pub joined: bool,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -360,6 +378,9 @@ impl Default for Bar {
             labels: true,
             language: true,
             disk: DiskShows::Free,
+            cpu: CpuShows::Usage,
+            gpu: GpuShows::Usage,
+            joined: false,
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),
