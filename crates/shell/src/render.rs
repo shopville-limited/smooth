@@ -492,6 +492,32 @@ fn bar_pictures_crop_the_requested_edge() {
     assert_eq!(bar_crop(ctx, Edge::Right), rect(1790.0, 0.0, 130.0, 1080.0));
 }
 
+fn spike(k: &str) -> String {
+    std::env::var(format!("SPIKE_{k}")).unwrap_or_default()
+}
+/// Glass the way it looks live: the blurred picture behind it, then the tint.
+fn live(p: &mut Painter, st: &State, wall: &Option<Pixels>, r: Rect, radius: f32, shadow: bool, tint: f32) {
+    if shadow {
+        for i in (1..=14).rev() {
+            let g = i as f32 * 1.6;
+            p.fill(rect(r.x - g, r.y - g + 5.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(0.018));
+        }
+    }
+    if let Some(b) = wall {
+        let (x, y) = ((r.x.max(0.0)) as u32, (r.y.max(0.0)) as u32);
+        let (w, h) = ((r.w as u32).min(b.w - x), (r.h as u32).min(b.h - y));
+        let mut bgra = Vec::with_capacity((w * h * 4) as usize);
+        for l in y..y + h {
+            let at = ((l * b.w + x) * 4) as usize;
+            bgra.extend_from_slice(&b.bgra[at..at + (w * 4) as usize]);
+        }
+        p.image(&Bitmap::new(w, h, bgra), r, radius, 1.0);
+    }
+    let pal = Palette::new(st.pal.dark, st.accent, tint);
+    p.fill_gradient(r, radius, &[(0.0, pal.tint.0), (1.0, pal.tint.1)], false);
+    p.stroke(r, radius, 1.0, pal.rim);
+}
+
 pub fn look(k: &str) -> bool {
     spike("LOOK").split(',').any(|x| x == k)
 }
