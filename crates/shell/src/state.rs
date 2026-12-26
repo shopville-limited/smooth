@@ -413,6 +413,8 @@ pub struct State {
     pub weather: Option<Weather>,
     pub towns: Vec<Town>,
     pub events: Vec<Event>,
+    /// What the calendars call themselves, by their address.
+    pub calendar_names: BTreeMap<String, String>,
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
     pub stash: Stash,
@@ -663,16 +665,24 @@ impl State {
         let own = self.own.iter().filter(|e| minutes(e.start) != 0).map(|e| (e.start, e.title.as_str()));
         events.chain(own).filter(|e| (self.now - 300..=self.now + 3600).contains(&e.0)).min_by_key(|e| e.0)
     }
-    /// Events of one day, own ones included, in order: start, end, title, place, index of an own event.
-    pub fn agenda(&self, day: Date) -> Vec<(i64, i64, String, String, Option<usize>)> {
+    /// The name of a calendar. The main one of an account is often called by its mail address, of which the first part will do.
+    pub fn calendar_name(&self, url: &str) -> Option<&str> {
+        self.calendar_names.get(url).map(|n| n.split_once('@').map_or(n.as_str(), |p| p.0)).filter(|n| !n.is_empty())
+    }
+    /// The colour of a calendar. Events of one's own are in none.
+    pub fn calendar_color(&self, url: &str) -> Color {
+        self.cfg.feeds.color(url).unwrap_or(self.accent)
+    }
+    /// Events of one day, own ones included, in order: start, end, title, place, index of an own event, calendar.
+    pub fn agenda(&self, day: Date) -> Vec<(i64, i64, String, String, Option<usize>, Arc<str>)> {
         let (a, b) = (day.at(0), day.add(1).at(0));
         let mut v: Vec<_> = self
             .events
             .iter()
             .filter(|e| e.start < b && e.end.max(e.start + 1) > a)
-            .map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone(), None))
+            .map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone(), None, e.calendar.clone()))
             .collect();
-        v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= a && e.start < b).map(|(i, e)| (e.start, e.start, e.title.clone(), String::new(), Some(i))));
+        v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= a && e.start < b).map(|(i, e)| (e.start, e.start, e.title.clone(), String::new(), Some(i), Arc::default())));
         v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
         v
     }
@@ -711,12 +721,27 @@ mod tests {
     fn a_holiday_lasts_all_day() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         let d = Date::new(2026, 12, 24);
-        st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
+        st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true, calendar: Arc::default() }];
         for day in [d, d.add(1)] {
             let v = st.agenda(day);
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
         }
         assert!(st.agenda(d.add(2)).is_empty());
+    }
+    #[test]
+    fn events_have_the_colour_of_their_calendar() {
+        let mut cfg = Config::default();
+        cfg.feeds.calendars = vec!["https://a".into(), "https://b".into()];
+        cfg.repair();
+        let mut st = State::new(cfg, os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let d = Date::new(2026, 12, 24);
+        let ev = |u: &str, m| Event { title: u.into(), place: String::new(), start: d.at(m), end: d.at(m + 30), all_day: false, calendar: u.into() };
+        st.events = vec![ev("https://b", 600), ev("https://a", 660)];
+        st.own = vec![OwnEvent { title: "own".into(), start: d.at(720) }];
+        let colors: Vec<_> = st.agenda(d).iter().map(|e| st.calendar_color(&e.5)).collect();
+        assert_eq!(colors, [Color::parse("#fb923c").unwrap(), Color::parse("#7aa2f7").unwrap(), st.accent]);
+        st.calendar_names = [("https://a".to_string(), "someone@example.org".to_string())].into();
+        assert_eq!((st.calendar_name("https://a"), st.calendar_name("https://b")), (Some("someone"), None));
     }
     #[test]
     fn the_pill_shows_events_of_your_own() {
@@ -726,7 +751,7 @@ mod tests {
         st.now = d.at(14 * 60 + 30);
         st.own = vec![own("Later", d.at(16 * 60)), own("Dentist", d.at(15 * 60))];
         assert_eq!(st.pill(), Pill::Next(d.at(15 * 60), "Dentist".into()));
-        st.events = vec![Event { title: "Call".into(), place: String::new(), start: d.at(14 * 60 + 45), end: d.at(15 * 60), all_day: false }];
+        st.events = vec![Event { title: "Call".into(), place: String::new(), start: d.at(14 * 60 + 45), end: d.at(15 * 60), all_day: false, calendar: Arc::default() }];
         assert_eq!(st.pill(), Pill::Next(d.at(14 * 60 + 45), "Call".into()));
         // One without a time is kept at midnight, and does not start then.
         st.now = d.at(23 * 60 + 30);

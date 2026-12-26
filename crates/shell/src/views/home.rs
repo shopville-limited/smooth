@@ -432,9 +432,10 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
                 c.text
             };
             ui.center(&d.d.to_string(), rect(q.x, q.y - 1.0, q.w, q.h - 4.0), 13.5, 600, col);
-            for k in 0..st.agenda(d).len().min(3) {
-                let n = st.agenda(d).len().min(3) as f32;
-                ui.p.circle(q.cx() + (k as f32 - (n - 1.0) / 2.0) * 5.0, q.bottom() - 6.5, 1.7, if on { c.on_accent } else { c.accent });
+            let dots = st.agenda(d);
+            let n = dots.len().min(3) as f32;
+            for (k, e) in dots.iter().take(3).enumerate() {
+                ui.p.circle(q.cx() + (k as f32 - (n - 1.0) / 2.0) * 5.0, q.bottom() - 6.5, 1.7, if on { c.on_accent } else { st.calendar_color(&e.5) });
             }
             ui.spot(q, &long_date(d), 12.0, Act::Day(d)).role = Role::Radio(on);
         }
@@ -444,12 +445,12 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     if list.is_empty() {
         ui.text(tr("Nothing planned"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.dim);
     }
-    for (i, (start, end, title, place, own)) in list.iter().take(4).enumerate() {
+    for (i, (start, end, title, place, own, calendar)) in list.iter().take(4).enumerate() {
         let mut r = a.cut_top(40.0).inset(0.0, 2.0);
         ui.p.fill(r, 11.0, c.card);
         let all_day = end - start >= 86400 || minutes(*start) == 0 && (own.is_some() || end > start && minutes(*end) == 0);
         let past = if all_day { st.day < today } else { *end.max(start) < st.now };
-        ui.p.fill(rect(r.x + 7.0, r.y + 8.0, 3.0, r.h - 16.0), 1.5, if past { c.faint } else { c.accent });
+        ui.p.fill(rect(r.x + 7.0, r.y + 8.0, 3.0, r.h - 16.0), 1.5, st.calendar_color(calendar).alpha(if past { 0.45 } else { 1.0 }));
         r.cut_left(18.0);
         let when = if all_day { tr("All day").to_string() } else { clock(minutes(*start), st.h24()) };
         ui.text(&when, r.cut_left(62.0), 12.5, 600, c.dim);
@@ -458,6 +459,11 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
         }
         if i == 3 && list.len() > 4 {
             ui.right(&format!("+{}", list.len() - 4), r.cut_right(34.0).inset(6.0, 0.0), 12.0, 600, c.dim);
+        }
+        // With one calendar there is nothing to tell apart.
+        if let Some(name) = st.calendar_name(calendar).filter(|_| st.cfg.feeds.calendars.len() > 1) {
+            let w = (ui.p.measure(name, 12.0, 400) + 2.0).min(96.0);
+            ui.right(name, r.cut_right(w + 10.0).inset(5.0, 0.0), 12.0, 400, c.faint);
         }
         let w = ui.p.measure(title, 13.0, 400).min(r.w);
         ui.text(title, r, 13.0, 400, if past { c.dim } else { c.text });

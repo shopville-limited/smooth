@@ -483,16 +483,7 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Units"), "", picks!(cfg.weather.units, weather.units; "°C" => Units::Celsius, "°F" => Units::Fahrenheit));
             l.section(tr("Calendars"));
             for (i, u) in cfg.feeds.calendars.iter().enumerate() {
-                l.button(
-                    &short_url(u),
-                    tr("Refreshes every half hour"),
-                    tr("Remove"),
-                    Act::Set(Rc::new(move |c| {
-                        if i < c.feeds.calendars.len() {
-                            c.feeds.calendars.remove(i);
-                        }
-                    })),
-                );
+                calendar(l, i, u);
             }
             l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
             l.section(tr("Accounts"));
@@ -561,6 +552,45 @@ fn accent(l: &mut List) {
             _ => hex,
         };
         l.ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| c.look.accent = v.clone()))).role = Role::Radio(*hex == cur);
+    }
+}
+
+/// A calendar with its colours below.
+fn calendar(l: &mut List, i: usize, u: &str) {
+    let r = l.a.cut_top(100.0).inset(0.0, 3.0);
+    if l.dry {
+        return;
+    }
+    let (st, c) = (l.ui.st, l.ui.c);
+    l.ui.p.fill(r, ROW_RADIUS, c.card);
+    let q = r.inset(ROW_PAD, 0.0);
+    let short = short_url(u);
+    let name = st.calendar_name(u).unwrap_or(&short);
+    let label = tr("Remove");
+    let bw = l.ui.p.measure(label, 13.0, 600) + 32.0;
+    let w = q.w - bw - 38.0;
+    let cur = st.cfg.feeds.color(u);
+    l.ui.p.circle(q.x + 7.0, q.y + 28.0, 6.0, st.calendar_color(u));
+    l.ui.text(name, rect(q.x + 24.0, q.y + 9.0, w, 20.0), 13.5, 400, c.text);
+    l.ui.text(tr("Refreshes every half hour"), rect(q.x + 24.0, q.y + 29.0, w, 18.0), 12.0, 400, c.faint);
+    let remove = Act::Set(Rc::new(move |c: &mut Config| {
+        if i < c.feeds.calendars.len() {
+            c.feeds.calendars.remove(i);
+        }
+    }));
+    l.ui.button(rect(q.right() - bw, q.y + 12.0, bw, 32.0), None, label, Kind::Normal, remove).detail = name.into();
+    for (k, hex) in Feeds::COLORS.iter().enumerate() {
+        let r = rect(q.x + 20.0 + k as f32 * 31.0, q.y + 56.0, 26.0, 26.0);
+        let col = smooth_core::color::Color::parse(hex).unwrap_or(st.accent);
+        let on = cur == Some(col);
+        l.ui.p.circle(r.cx(), r.cy(), 9.0, col);
+        if on {
+            l.ui.p.ring(r.cx(), r.cy(), 11.8, 1.8, 1.0, c.text, c.text);
+        }
+        let url = u.to_string();
+        let spot = l.ui.spot(r, hex, 13.0, Act::Set(Rc::new(move |c| drop(c.feeds.calendar_colors.insert(url.clone(), hex.to_string())))));
+        spot.role = Role::Radio(on);
+        spot.detail = name.into();
     }
 }
 

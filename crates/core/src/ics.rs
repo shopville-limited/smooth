@@ -1,6 +1,7 @@
 //! Reads calendars in iCalendar form and lists what happens between two days.
 use crate::date::{Date, DAY};
 use std::collections::HashSet;
+use std::sync::Arc;
 
 /// More than anybody has, but a file from the internet can say anything: that ten thousand things happen every day,
 /// say, with a novel for a title.
@@ -19,6 +20,8 @@ pub struct Event {
     pub start: i64,
     pub end: i64,
     pub all_day: bool,
+    /// The address of the calendar it is in, for whoever reads more than one.
+    pub calendar: Arc<str>,
 }
 
 #[derive(Default, Clone)]
@@ -184,6 +187,13 @@ fn length(v: &str) -> Option<i64> {
     (any && num.is_empty()).then_some(total)
 }
 
+/// What the calendar calls itself.
+pub fn name(text: &str) -> Option<String> {
+    let head = text.split("BEGIN:VEVENT").next()?.replace("\r\n", "\n").replace("\n ", "").replace("\n\t", "");
+    let (_, _, name) = head.lines().filter_map(property).find(|p| p.0 == "X-WR-CALNAME")?;
+    Some(unescape(name).chars().take(TITLE).collect()).filter(|n: &String| !n.is_empty())
+}
+
 /// Everything touching `from..to` (days, `to` excluded). `to_local` turns UTC seconds into local ones.
 pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -> Vec<Event> {
     let unfolded = text.replace("\r\n", "\n").replace("\n ", "").replace("\n\t", "");
@@ -255,7 +265,7 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
                 if out.len() == EVENTS {
                     break;
                 }
-                out.push(Event { title: r.title.clone(), place: r.place.clone(), start: s, end: s + len, all_day });
+                out.push(Event { title: r.title.clone(), place: r.place.clone(), start: s, end: s + len, all_day, calendar: Arc::default() });
             }
         }
     }
@@ -397,6 +407,11 @@ mod tests {
     fn list(body: &str, from: Date, days: i64) -> Vec<(String, String)> {
         let t = format!("BEGIN:VCALENDAR\r\n{}\r\nEND:VCALENDAR", body.replace('\n', "\r\n"));
         events(&t, from, from.add(days), &|u| u + 3600).into_iter().map(|e| (e.title, format!("{} {}", Date::of(e.start).key(), crate::date::clock(crate::date::minutes(e.start), true)))).collect()
+    }
+    #[test]
+    fn a_calendar_says_its_name() {
+        assert_eq!(name("BEGIN:VCALENDAR\r\nX-WR-CALNAME:Work\\, ho\r\n me\r\nBEGIN:VEVENT\r\n").as_deref(), Some("Work, home"));
+        assert_eq!(name("BEGIN:VCALENDAR\nX-WR-CALNAME:\nBEGIN:VEVENT\nX-WR-CALNAME:no\n"), None);
     }
     #[test]
     fn a_calendar_that_never_ends() {

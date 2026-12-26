@@ -308,6 +308,26 @@ pub struct Feeds {
     pub github: String,
     pub calendars: Vec<String>,
     pub clipboard: bool,
+    /// The colour of each calendar, by its address.
+    pub calendar_colors: BTreeMap<String, String>,
+}
+impl Feeds {
+    /// In the order they are given out, so that the first few are easy to tell apart.
+    pub const COLORS: [&str; 8] = ["#7aa2f7", "#fb923c", "#4ade80", "#f472b6", "#facc15", "#a78bfa", "#2dd4bf", "#fb7185"];
+    pub fn color(&self, calendar: &str) -> Option<Color> {
+        self.calendar_colors.get(calendar).and_then(|c| Color::parse(c))
+    }
+    /// Every calendar has a colour of its own, and keeps it when another one goes.
+    fn give_colors(&mut self) {
+        let Self { calendars, calendar_colors: colors, .. } = self;
+        colors.retain(|url, c| calendars.contains(url) && Color::parse(c).is_some());
+        for (i, url) in calendars.iter().enumerate() {
+            if !colors.contains_key(url) {
+                let free = Self::COLORS.iter().find(|c| !colors.values().any(|v| v == *c));
+                colors.insert(url.clone(), free.unwrap_or(&Self::COLORS[i % Self::COLORS.len()]).to_string());
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -416,7 +436,7 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true }
+        Self { github: String::new(), calendars: vec![], clipboard: true, calendar_colors: BTreeMap::new() }
     }
 }
 
@@ -495,6 +515,7 @@ impl Config {
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
+        self.feeds.give_colors();
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
     }
@@ -626,6 +647,19 @@ mod tests {
         let copy = p.with_extension("broken.toml");
         assert_eq!(std::fs::read_to_string(&copy).unwrap(), "[look\ntint = 0.5");
         let _ = (std::fs::remove_file(p), std::fs::remove_file(copy));
+    }
+    #[test]
+    fn every_calendar_has_a_colour_of_its_own() {
+        let mut c = Config::parse("[feeds]\ncalendars = [\"https://a\", \"https://b\", \"https://c\"]\n[feeds.calendar_colors]\n\"https://b\" = \"#7aa2f7\"\n\"https://c\" = \"red\"\n");
+        let of = |c: &Config| c.feeds.calendars.iter().map(|u| c.feeds.calendar_colors[u].clone()).collect::<Vec<_>>();
+        assert_eq!(of(&c), ["#fb923c", "#7aa2f7", "#4ade80"]);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        c.feeds.calendars.remove(0);
+        c.repair();
+        assert_eq!((of(&c), c.feeds.calendar_colors.len()), (vec!["#7aa2f7".to_string(), "#4ade80".into()], 2));
+        c.feeds.calendars = (0..20).map(|i| format!("https://{i}")).collect();
+        c.repair();
+        assert!(c.feeds.calendars.iter().all(|u| c.feeds.color(u).is_some()));
     }
     #[test]
     fn values_are_clamped() {

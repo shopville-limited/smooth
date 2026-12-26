@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.107
+
+### New
+
+- Every calendar has a colour of its own, on the dots of the month and on its events, and with more than one calendar an event also
+  says which one it is in. Choose the colours in *Settings → Weather and accounts → Calendars*.
+
 ## 0.6.106
 
 ### New
