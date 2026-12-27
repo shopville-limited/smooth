@@ -31,8 +31,7 @@ pub struct Spend {
 
 /// Where the costs since that day are, or their next page.
 pub fn address(from: Date, page: Option<&str>) -> String {
-    let mut url =
-        format!("https://api.anthropic.com/v1/organizations/cost_report?starting_at={:04}-{:02}-{:02}T00:00:00Z&bucket_width=1d&limit=31&group_by%5B%5D=description", from.y, from.m, from.d);
+    let mut url = format!("https://api.anthropic.com/v1/organizations/cost_report?starting_at={:04}-{:02}-{:02}T00:00:00Z&bucket_width=1d&limit=31&group_by%5B%5D=description", from.y, from.m, from.d);
     if let Some(p) = page {
         url.push_str("&page=");
         for b in p.bytes() {

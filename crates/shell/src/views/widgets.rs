@@ -462,6 +462,7 @@ fn spending(ui: &mut Ui, mut a: Rect) {
     ui.card(r);
     let mut q = r.inset(14.0, 11.0);
     ui.text(&smooth_core::i18n::month_year(today), q.cut_top(22.0), 13.0, 600, c.text);
+    q.cut_top(8.0);
     let days: Vec<f64> = (1..=today.month_len()).map(|d| s.day(Date::new(today.y, today.m, d))).collect();
     let top = days.iter().copied().fold(0.01, f64::max);
     for (n, (v, b)) in days.iter().zip(q.columns(days.len(), 3.0)).enumerate() {
