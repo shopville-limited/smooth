@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.108
+
+### Fixed
+
+- Windows no longer stay above all others after the desktop was shown and they came back.
+
 ## 0.6.107
 
 ### New

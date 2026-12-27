@@ -7,7 +7,7 @@ use smooth_core::config::Edge;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -49,7 +49,85 @@ fn command(bar: HWND, id: usize) -> bool {
 }
 /// Hide all windows, or bring back those that were hidden. Explorer keeps track of them.
 pub fn toggle_desktop() -> bool {
-    explorer_bars().first().is_some_and(|b| command(*b, SHOW_DESKTOP))
+    let Some(bar) = explorer_bars().first().copied() else { return false };
+    let turn = remember_normal();
+    let done = command(bar, SHOW_DESKTOP);
+    crate::util::thread("desktop", move || keep_normal(turn));
+    done
+}
+
+/// The windows that were not always on top when the desktop was last asked for, and which time that was. Empty when nobody watches them.
+static NORMAL: Mutex<(u32, Vec<isize>)> = Mutex::new((0, vec![]));
+
+/// The visible windows of other programs, front to back, and whether they are always on top.
+fn stacked() -> Vec<(isize, bool)> {
+    unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
+        unsafe {
+            let mut pid = 0;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            if pid != GetCurrentProcessId() && IsWindowVisible(h).as_bool() {
+                (*(l.0 as *mut Vec<(isize, bool)>)).push((h.0 as isize, on_top(h)));
+            }
+        }
+        true.into()
+    }
+    let mut v = vec![];
+    unsafe {
+        let _ = EnumWindows(Some(add), LPARAM(&mut v as *mut _ as isize));
+    }
+    v
+}
+fn on_top(h: HWND) -> bool {
+    unsafe { GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 }
+}
+/// Games put themselves on top when they come back, and mean it.
+fn fills_screen(h: HWND) -> bool {
+    unsafe {
+        let mut r = RECT::default();
+        let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let known = GetWindowRect(h, &mut r).is_ok() && GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m).as_bool();
+        known && r == m.rcMonitor
+    }
+}
+/// Those that were normal and are on top now, back to front, so that taking them down one by one keeps their order.
+fn lifted(normal: &[isize], now: &[(isize, bool)]) -> Vec<isize> {
+    now.iter().rev().filter(|(h, top)| *top && normal.contains(h)).map(|(h, _)| *h).collect()
+}
+fn take_down(h: HWND) {
+    unsafe {
+        let _ = SetWindowPos(h, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+    }
+}
+fn remember_normal() -> u32 {
+    let now = stacked();
+    let mut n = NORMAL.lock().unwrap();
+    // Asked again before the last time was over: what was normal then still is, even if it is on top for the moment.
+    n.1.extend(now.iter().filter(|(_, top)| !top).map(|(h, _)| *h));
+    n.0 = n.0.wrapping_add(1);
+    n.0
+}
+/// Explorer brings windows back right behind the one they were behind. If that one is always on top, so are they from then on, and
+/// cover everything else. Take them down again.
+fn keep_normal(turn: u32) {
+    let mut before = vec![];
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_millis(100));
+        let now = stacked();
+        let n = NORMAL.lock().unwrap();
+        if n.0 != turn {
+            return;
+        }
+        let up: Vec<isize> = lifted(&n.1, &now).into_iter().filter(|h| !fills_screen(crate::util::hwnd(*h))).collect();
+        // Only once no more are coming, or they would end up in another order.
+        if up == before {
+            up.iter().for_each(|h| take_down(crate::util::hwnd(*h)));
+        }
+        before = up;
+    }
+    let mut n = NORMAL.lock().unwrap();
+    if n.0 == turn {
+        n.1.clear();
+    }
 }
 /// Open the window that runs a command, and bring it to the front. Waits for it, so not for the interface.
 pub fn run_dialog() -> bool {
@@ -296,6 +374,24 @@ impl Drop for Strip {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_windows_that_were_normal_are_taken_down_back_to_front() {
+        let now = [(1, true), (2, true), (3, true), (4, false), (5, true)];
+        // 2 was on top before, 5 is new.
+        assert_eq!(lifted(&[1, 3, 4], &now), [3, 1]);
+        assert!(lifted(&[4], &now).is_empty() && lifted(&[], &now).is_empty());
+    }
+    #[test]
+    fn a_window_taken_down_is_normal_again() {
+        unsafe {
+            let h = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, w!("STATIC"), None, WS_POPUP, 0, 0, 40, 40, None, None, None, None).unwrap();
+            assert!(on_top(h) && !fills_screen(h));
+            take_down(h);
+            assert!(!on_top(h));
+            DestroyWindow(h).unwrap();
+        }
+    }
 
     #[test]
     #[ignore = "shows the real desktop twice, run with Smooth replacing the taskbar"]
