@@ -484,7 +484,7 @@ mod tests {
         let mut devices = vec![headset.clone()];
         merge_le(&mut devices, Bluetooth { connected: true, ..headset.clone() });
         merge_le(&mut devices, Bluetooth { connected: true, audio: None, ..headset.clone() });
-        assert_eq!(devices, [headset.clone()]);
+        assert_eq!(devices, std::slice::from_ref(&headset));
         merge_le(&mut devices, Bluetooth { connected: true, audio: Some(GUID::from_u128(2)), ..headset });
         assert_eq!(devices.len(), 2);
         assert!(devices[1].connected);
