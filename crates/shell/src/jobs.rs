@@ -490,8 +490,8 @@ fn read_logs() -> Worth {
     let (mut folders, mut logs) = (vec![home.join("projects")], BTreeMap::new());
     while let Some(folder) = folders.pop() {
         for e in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-            let (Ok(kind), p) = (e.file_type(), e.path());
-            if kind.is_dir() {
+            let (kind, p) = (e.file_type(), e.path());
+            if kind.is_ok_and(|k| k.is_dir()) {
                 folders.push(p);
             } else if p.extension().is_some_and(|x| x == "jsonl") {
                 let name = p.to_string_lossy().into_owned();

@@ -70,7 +70,7 @@ fn answer(v: &Value) -> Option<Answer> {
     }
     let id = m["id"].as_str().or(v["uuid"].as_str())?;
     // FNV-1a: the same after every start of the program.
-    let bytes = id.bytes().chain([b':']).chain(v["requestId"].as_str().unwrap_or("").bytes());
+    let bytes = id.bytes().chain(*b":").chain(v["requestId"].as_str().unwrap_or("").bytes());
     let key = bytes.fold(0xcbf2_9ce4_8422_2325, |h: u64, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
     Some(Answer { key, at: time(v["timestamp"].as_str()?)?, usd: cost(m["model"].as_str().unwrap_or(""), usage) })
 }
