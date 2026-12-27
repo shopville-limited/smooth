@@ -226,6 +226,8 @@ pub struct Bar {
     pub large_clock: bool,
     /// A tile behind the app in use instead of a mark beside it.
     pub active_tile: bool,
+    /// Icons of apps without a window are faint.
+    pub dim_closed: bool,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -410,6 +412,7 @@ impl Default for Bar {
             reading_colors: false,
             large_clock: false,
             active_tile: false,
+            dim_closed: false,
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),

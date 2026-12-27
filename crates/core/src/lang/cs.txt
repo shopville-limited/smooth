@@ -54,6 +54,7 @@ Join the readings = Spojit ukazatele
 A colour for every reading = Barva pro každý ukazatel
 Large clock = Velké hodiny
 Highlight the app in use = Zvýraznit aktivní aplikaci
+Dim apps that are not open = Ztlumit aplikace, které neběží
 Disk, memory, processor and GPU share one background when side by side = Disk, paměť, procesor a grafická karta mají vedle sebe společný podklad
 GPU = Grafická karta
 Free space = Volné místo

@@ -56,6 +56,7 @@ Join the readings = 表示をまとめる
 A colour for every reading = 表示ごとに色を分ける
 Large clock = 大きな時計
 Highlight the app in use = 使用中のアプリを強調
+Dim apps that are not open = 開いていないアプリを薄く表示
 Disk, memory, processor and GPU share one background when side by side = 隣り合うディスク、メモリ、CPU、GPUの背景をひとつにします
 GPU = GPU
 Free space = 空き容量

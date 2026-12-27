@@ -57,6 +57,7 @@ Join the readings = Gộp các chỉ số
 A colour for every reading = Màu riêng cho từng chỉ số
 Large clock = Đồng hồ lớn
 Highlight the app in use = Làm nổi bật ứng dụng đang dùng
+Dim apps that are not open = Làm mờ ứng dụng chưa mở
 Disk, memory, processor and GPU share one background when side by side = Ổ đĩa, bộ nhớ, bộ xử lý và GPU dùng chung một nền khi nằm cạnh nhau
 GPU = GPU
 Free space = Không gian trống

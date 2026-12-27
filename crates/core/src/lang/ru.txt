@@ -53,6 +53,7 @@ Join the readings = Объединить показатели
 A colour for every reading = Свой цвет у каждого показателя
 Large clock = Крупные часы
 Highlight the app in use = Выделять активное приложение
+Dim apps that are not open = Приглушать незапущенные приложения
 Disk, memory, processor and GPU share one background when side by side = Диск, память, процессор и GPU рядом друг с другом получают общий фон
 GPU = GPU
 Free space = Свободное место

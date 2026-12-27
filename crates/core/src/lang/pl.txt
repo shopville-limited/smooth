@@ -48,6 +48,7 @@ Join the readings = Połącz wskaźniki
 A colour for every reading = Kolor dla każdego wskaźnika
 Large clock = Duży zegar
 Highlight the app in use = Wyróżnij używaną aplikację
+Dim apps that are not open = Przyciemnij aplikacje, które nie są otwarte
 Disk, memory, processor and GPU share one background when side by side = Dysk, pamięć, procesor i GPU obok siebie mają wspólne tło
 On the processor island = Na wyspie procesora
 On the GPU island = Na wyspie GPU

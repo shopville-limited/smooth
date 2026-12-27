@@ -775,7 +775,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             let icon = if tile { r.center(icon.w.min(28.0), icon.h.min(28.0)) } else { icon };
             let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
             let draw = match ui.st.icon(key) {
-                Some(b) => Drawn::Icon(b, 1.0),
+                Some(b) => Drawn::Icon(b, if st.cfg.bar.dim_closed && t.windows.is_empty() { 0.42 } else { 1.0 }),
                 None => Drawn::Letter(name),
             };
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });

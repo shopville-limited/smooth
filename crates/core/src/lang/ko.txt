@@ -55,6 +55,7 @@ Join the readings = 측정값 합치기
 A colour for every reading = 측정값마다 다른 색
 Large clock = 큰 시계
 Highlight the app in use = 사용 중인 앱 강조
+Dim apps that are not open = 열려 있지 않은 앱 흐리게 표시
 Disk, memory, processor and GPU share one background when side by side = 나란히 있는 디스크, 메모리, 프로세서, GPU가 배경 하나를 함께 씁니다
 GPU = GPU
 Free space = 여유 공간

@@ -54,6 +54,7 @@ Join the readings = Anzeigen verbinden
 A colour for every reading = Eine Farbe für jede Anzeige
 Large clock = Große Uhr
 Highlight the app in use = Aktive App hervorheben
+Dim apps that are not open = Nicht geöffnete Apps abdunkeln
 Disk, memory, processor and GPU share one background when side by side = Festplatte, Arbeitsspeicher, Prozessor und GPU teilen sich nebeneinander einen Hintergrund
 GPU = GPU
 Free space = Freier Speicher

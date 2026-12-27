@@ -56,6 +56,7 @@ Join the readings = Göstergeleri birleştir
 A colour for every reading = Her gösterge için ayrı renk
 Large clock = Büyük saat
 Highlight the app in use = Kullanılan uygulamayı vurgula
+Dim apps that are not open = Açık olmayan uygulamaları soluklaştır
 Disk, memory, processor and GPU share one background when side by side = Disk, bellek, işlemci ve GPU yan yanayken aynı arka planı paylaşır
 GPU = GPU
 Free space = Boş alan

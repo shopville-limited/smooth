@@ -57,6 +57,7 @@ Join the readings = Unir os indicadores
 A colour for every reading = Uma cor para cada indicador
 Large clock = Relógio grande
 Highlight the app in use = Destacar o aplicativo em uso
+Dim apps that are not open = Esmaecer aplicativos que não estão abertos
 Disk, memory, processor and GPU share one background when side by side = Disco, memória, processador e GPU compartilham um fundo quando estão lado a lado
 GPU = GPU
 Free space = Espaço livre

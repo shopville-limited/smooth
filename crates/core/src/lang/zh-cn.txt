@@ -56,6 +56,7 @@ Join the readings = 合并指标
 A colour for every reading = 每个指标使用不同颜色
 Large clock = 大时钟
 Highlight the app in use = 突出显示正在使用的应用
+Dim apps that are not open = 淡化未打开的应用
 Disk, memory, processor and GPU share one background when side by side = 磁盘、内存、处理器和 GPU 相邻时共用一个背景
 GPU = GPU
 Free space = 可用空间

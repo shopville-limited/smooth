@@ -10,6 +10,7 @@ those who use Smooth: what they will notice, in plain words.
 - Disk, memory, processor and graphics card can each have a colour of their own: *Settings → Bar → A colour for every reading*.
 - A large clock with the hours above the minutes, for a bar on the left or right: *Settings → Bar → Large clock*.
 - The app in use can stand on a coloured tile: *Settings → Bar → Highlight the app in use*.
+- Icons of apps that are not open can be faint: *Settings → Bar → Dim apps that are not open*.
 
 ## 0.6.108
 

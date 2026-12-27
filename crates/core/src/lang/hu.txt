@@ -54,6 +54,7 @@ Join the readings = Mutatók összekapcsolása
 A colour for every reading = Külön szín minden mutatónak
 Large clock = Nagy óra
 Highlight the app in use = A használt alkalmazás kiemelése
+Dim apps that are not open = Nem futó alkalmazások halványítása
 Disk, memory, processor and GPU share one background when side by side = A lemez, a memória, a processzor és a GPU egymás mellett közös hátteret kap
 GPU = GPU
 Free space = Szabad hely
