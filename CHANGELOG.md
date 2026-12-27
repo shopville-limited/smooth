@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.113
+
+### New
+
+- *AI limits* have statistics: at what hours you use the most, what the work of Claude Code is worth at the prices of the API, project
+  by project, and whether the plan pays. Switch them on in *Settings → AI limits → Statistics*. They are made of the logs of Claude
+  Code on this PC, and are sent nowhere.
+
 ## 0.6.112
 
 ### New

@@ -14,6 +14,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, CpuShows, DiskShows, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::date::{Date, DAY};
 use smooth_core::edit::TextBox;
+use smooth_core::habits::Level;
 use smooth_core::i18n::{percent, span, tr};
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::spend::{money, Reach};
@@ -73,6 +74,7 @@ pub enum Tick {
     Github,
     Limits,
     Spend,
+    Worth,
     Cells,
     Agents,
     /// Is there a new version?
@@ -178,6 +180,8 @@ pub struct App {
     used_up: HashMap<(String, String, i64), f32>,
     /// What has been told about paces and costs, and for which time.
     told: BTreeMap<String, i64>,
+    /// How full the session limit of Claude was.
+    level: Option<Level>,
     /// When T3 Code last wrote something.
     agents_at: Option<(u64, std::time::SystemTime)>,
     // The pointer and the keyboard.
@@ -269,6 +273,7 @@ impl App {
         st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
+        st.heat = store::load(&file("ai-heat.json"));
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
@@ -302,6 +307,7 @@ impl App {
             walls: HashMap::new(),
             used_up: HashMap::new(),
             told: store::load(&file("told.json")),
+            level: None,
             agents_at: None,
             hover: None,
             pointer: None,
@@ -363,7 +369,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Spend, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Spend, Tick::Worth, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.arrived();
@@ -706,6 +712,11 @@ impl App {
                 self.after(Tick::Spend, 10 * 60_000);
             }
             Tick::Spend => {}
+            Tick::Worth if self.st.cfg.ai.stats => {
+                jobs::worth(&self.link);
+                self.after(Tick::Worth, 10 * 60_000);
+            }
+            Tick::Worth => {}
             Tick::Cells => {
                 let _ = self.to.cells.send(());
                 self.after(Tick::Cells, 30_000);
@@ -1181,6 +1192,7 @@ impl App {
                     self.dirty |= topic::LIMITS;
                 }
                 self.limits();
+                self.warmer();
             }
             Msg::Spend(r) => {
                 let s = &mut st.spend;
@@ -1196,6 +1208,10 @@ impl App {
                 }
                 self.dirty |= topic::LIMITS | topic::VIEW;
                 self.spending();
+            }
+            Msg::Worth(w) => {
+                st.worth = w;
+                self.dirty |= topic::LIMITS | topic::VIEW;
             }
             Msg::Release(a) => self.newest(a),
             Msg::Fetched(v) => {
@@ -2115,6 +2131,17 @@ impl App {
             self.paces(now);
         }
     }
+    /// Remember in what hour the session limit filled up.
+    fn warmer(&mut self) {
+        let claude = self.st.accounts.iter().find(|p| p.id == "claude");
+        let Some((p, w)) = claude.filter(|_| self.st.cfg.ai.stats).and_then(|p| Some((p, p.windows.iter().find(|w| w.label.is_empty() && (1..DAY).contains(&w.length))?))) else { return };
+        let is = Level { at: p.seen, used: w.used, resets_at: w.resets_at };
+        let Some(was) = self.level.replace(is) else { return };
+        if self.st.heat.add(was, is, util::local_now() - util::now()) {
+            let _ = store::save(&file("ai-heat.json"), &self.st.heat);
+            self.dirty |= topic::LIMITS;
+        }
+    }
     /// Whether the user wants to hear nothing of limits and costs now.
     fn asleep(&self) -> bool {
         let hour = self.st.now.rem_euclid(DAY) / 3600;
@@ -2357,8 +2384,12 @@ impl App {
             self.after(Tick::Agents, 0);
         }
         if was.ai.spend != now.ai.spend {
-            self.st.ai_spend &= now.ai.spend;
             self.after(Tick::Spend, 0);
+        }
+        if was.ai.stats != now.ai.stats {
+            // What happened in between is not known.
+            self.level = None;
+            self.after(Tick::Worth, 0);
         }
         if was.ai != now.ai {
             self.after(Tick::Limits, 0);

@@ -158,6 +158,14 @@ pub enum Claude {
     Code,
 }
 
+/// What the panel of the limits shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AiTab {
+    Limits,
+    Spend,
+    Stats,
+}
+
 /// What happens when something is clicked.
 #[derive(Clone)]
 pub enum Act {
@@ -189,8 +197,10 @@ pub enum Act {
     TimerPause,
     TimerStop,
     Tab(Tab),
-    /// In the panel of the limits: what they have cost instead.
-    AiTab(bool),
+    /// In the panel of the limits.
+    AiTab(AiTab),
+    /// How many days its statistics are of.
+    AiDays(i64),
     /// Copy it and put it where the user was writing.
     Paste(u64),
     StashCopy(u64),
@@ -433,7 +443,10 @@ pub struct State {
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
     pub spend: smooth_core::spend::Spend,
-    pub ai_spend: bool,
+    pub ai_tab: AiTab,
+    pub ai_days: i64,
+    pub worth: smooth_core::habits::Worth,
+    pub heat: smooth_core::habits::Heat,
     pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
     pub update: Update,
@@ -531,7 +544,10 @@ impl State {
             screen: Default::default(),
             accounts: vec![],
             spend: Default::default(),
-            ai_spend: false,
+            ai_tab: AiTab::Limits,
+            ai_days: 30,
+            worth: Default::default(),
+            heat: Default::default(),
             found: Default::default(),
             github: vec![],
             update: Update::default(),

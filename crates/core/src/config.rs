@@ -368,6 +368,10 @@ pub struct Ai {
     /// Dollars worth telling about; 0 for none.
     pub day_limit: u32,
     pub month_limit: u32,
+    /// Read the logs of Claude Code, and remember when limits fill up.
+    pub stats: bool,
+    /// Dollars a month; 0 if not known.
+    pub plan_price: u32,
     /// By account. For the others see `usage::seats`.
     pub accounts: BTreeMap<String, Seat>,
 }
@@ -486,6 +490,8 @@ impl Default for Ai {
             spend_on_bar: true,
             day_limit: 0,
             month_limit: 0,
+            stats: false,
+            plan_price: 0,
             accounts: BTreeMap::new(),
         }
     }

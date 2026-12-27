@@ -223,8 +223,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
         "batteries" => What::Widget(Island::Batteries),
-        "limits" | "spend" => {
-            (st.cfg.ai.spend, st.ai_spend) = (true, name == "spend");
+        "limits" | "spend" | "stats" => {
+            (st.cfg.ai.spend, st.cfg.ai.stats, st.cfg.ai.plan_price) = (true, true, 100);
+            st.ai_tab = match name {
+                "spend" => AiTab::Spend,
+                "stats" => AiTab::Stats,
+                _ => AiTab::Limits,
+            };
             (st.cfg.ai.day_limit, st.cfg.ai.month_limit) = (5, 50);
             What::Widget(Island::Ai)
         }
@@ -758,6 +763,13 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         .flat_map(|d| [("claude-opus-5", 13), ("claude-sonnet-5", 7), ("claude-haiku-4-5", 3)].map(|(m, k)| (d, m, (d as usize * k) % 11)))
         .map(|(d, m, n)| smooth_core::spend::Cost { day: Date::new(today.y, today.m, d), model: m.into(), usd: n as f64 * 0.17 })
         .collect();
+    for d in 0..30 {
+        let (date, k) = (day.add(-d), d as usize);
+        let hours = std::array::from_fn(|h| if (8..20).contains(&h) && date.weekday() < 5 { ((h * 7 + k * 5) % 13) as f32 } else { ((h + k) % 23 / 21) as f32 });
+        st.heat.days.insert(date.key(), hours);
+        let projects = [("website", 5), ("shop", 3), ("notes", 1)].map(|(n, v)| (n.to_string(), v as f64 * (1 + k % 3) as f64 * 0.4));
+        st.worth.days.insert(date.key(), projects.into());
+    }
     st.found = crate::jobs::Found { t3: Some(2), claude: true, ..Default::default() };
     st.github = (0..200).map(|i| (day.add(i - 199), [0, 2, 1, 3, 4, 0, 1][(i * i) as usize % 7], (i * i) as u32 % 7 * 2)).map(|(d, l, n)| (d, l, if l == 0 { 0 } else { n.max(1) })).collect();
     for d in 0..7 {

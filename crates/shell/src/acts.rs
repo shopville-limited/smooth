@@ -172,8 +172,12 @@ impl App {
                 self.st.tab = t;
                 self.dirty |= topic::VIEW;
             }
-            Act::AiTab(spend) => {
-                self.st.ai_spend = spend;
+            Act::AiTab(tab) => {
+                self.st.ai_tab = tab;
+                self.dirty |= topic::VIEW | topic::LIMITS;
+            }
+            Act::AiDays(n) => {
+                self.st.ai_days = n;
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
             Act::Paste(id) => self.paste(id),

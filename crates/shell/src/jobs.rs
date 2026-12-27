@@ -3,6 +3,7 @@ use smooth_core::agents::Agent;
 use smooth_core::color::Color;
 use smooth_core::date::{self, Date};
 use smooth_core::feeds::{self, Town, Weather};
+use smooth_core::habits::Worth;
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::removal::Remove;
@@ -62,6 +63,7 @@ pub enum Msg {
     Limits(Vec<Plan>, Found),
     /// What the API has cost this month, or why nobody knows.
     Spend(Result<Vec<Cost>, Reach>),
+    Worth(Worth),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
@@ -460,6 +462,71 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
             link.send(Msg::Limits(all, found));
         }
     });
+}
+/// Read what Claude Code has written into its logs since the last time.
+pub fn worth(link: &Link) {
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    // The first time takes a while.
+    if BUSY.swap(true, SeqCst) {
+        return;
+    }
+    let link = link.clone();
+    thread("worth", move || {
+        let w = read_logs();
+        BUSY.store(false, SeqCst);
+        // The rest is only for reading on.
+        link.send(Msg::Worth(Worth { days: w.days, ..Default::default() }));
+    });
+}
+fn read_logs() -> Worth {
+    let path = data_dir().join("ai-use.json");
+    let was: Worth = smooth_core::store::load(&path);
+    let mut w = was.clone();
+    let home = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".claude")));
+    let Some(home) = home else { return w };
+    let now = os::util::now();
+    let offset = to_local(now) - now;
+    let today = Date::of(now + offset);
+    let (mut folders, mut logs) = (vec![home.join("projects")], BTreeMap::new());
+    while let Some(folder) = folders.pop() {
+        for e in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let (Ok(kind), p) = (e.file_type(), e.path());
+            if kind.is_dir() {
+                folders.push(p);
+            } else if p.extension().is_some_and(|x| x == "jsonl") {
+                let name = p.to_string_lossy().into_owned();
+                let mut log = w.logs.get(&name).cloned().unwrap_or_default();
+                let _ = read_log(&p, &mut log, &mut w, offset, today);
+                logs.insert(name, log);
+            }
+        }
+    }
+    w.logs = logs;
+    w.tidy(today);
+    if w != was {
+        let _ = smooth_core::store::save(&path, &w);
+    }
+    w
+}
+fn read_log(path: &std::path::Path, log: &mut smooth_core::habits::Log, w: &mut Worth, offset: i64, today: Date) -> std::io::Result<()> {
+    use std::io::{BufRead, Seek};
+    let long = path.metadata()?.len();
+    if long == log.read {
+        return Ok(());
+    }
+    if long < log.read {
+        log.read = 0;
+    }
+    let mut f = std::io::BufReader::with_capacity(1 << 16, std::fs::File::open(path)?);
+    f.seek(std::io::SeekFrom::Start(log.read))?;
+    let mut line = vec![];
+    // The last line may still be being written.
+    while f.read_until(b'\n', &mut line)? > 0 && line.ends_with(b"\n") {
+        log.read += line.len() as u64;
+        w.line(log, &String::from_utf8_lossy(&line), offset, today);
+        line.clear();
+    }
+    Ok(())
 }
 /// Ask what the API has cost this month.
 pub fn spend(link: &Link) {

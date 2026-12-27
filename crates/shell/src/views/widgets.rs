@@ -36,9 +36,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => {
-                let tabs = if st.cfg.ai.spend { TABS } else { 0.0 };
-                let rest = match () {
-                    _ if st.ai_spend => spending_height(st),
+                let tabs = if ai_tabs(st).len() > 1 { TABS } else { 0.0 };
+                let rest = match ai_tab(st) {
+                    AiTab::Spend => spending_height(st),
+                    AiTab::Stats => habits_height(st),
                     _ if plans(st).next().is_none() => 210.0,
                     _ => plans_height(st) - 10.0,
                 };
@@ -403,12 +404,16 @@ fn limits(ui: &mut Ui, mut a: Rect) {
     title(ui, &mut a, tr("AI limits"), "");
     ui.icon_button(gear, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Ai)));
     a.cut_top(4.0);
-    if st.cfg.ai.spend {
-        ui.segments(a.cut_top(TABS - 10.0), &[(tr("Limits").into(), !st.ai_spend, Act::AiTab(false)), (tr("Spending").into(), st.ai_spend, Act::AiTab(true))]);
+    let (tabs, tab) = (ai_tabs(st), ai_tab(st));
+    if tabs.len() > 1 {
+        let items: Vec<_> = tabs.into_iter().map(|(name, t)| (name.to_string(), t == tab, Act::AiTab(t))).collect();
+        ui.segments(a.cut_top(TABS - 10.0), &items);
         a.cut_top(10.0);
-        if st.ai_spend {
-            return spending(ui, a);
-        }
+    }
+    match tab {
+        AiTab::Spend => return spending(ui, a),
+        AiTab::Stats => return habits(ui, a),
+        AiTab::Limits => {}
     }
     if plans(st).next().is_none() {
         let foot = a.cut_bottom(36.0);
@@ -420,6 +425,94 @@ fn limits(ui: &mut Ui, mut a: Rect) {
 }
 const TABS: f32 = 48.0;
 const MODELS: usize = 4;
+const PROJECTS: usize = 5;
+
+fn ai_tabs(st: &State) -> Vec<(&'static str, AiTab)> {
+    let all = [(tr("Limits"), AiTab::Limits, true), (tr("Spending"), AiTab::Spend, st.cfg.ai.spend), (tr("Statistics"), AiTab::Stats, st.cfg.ai.stats)];
+    all.into_iter().filter(|t| t.2).map(|t| (t.0, t.1)).collect()
+}
+/// The one that was chosen may have been switched off since.
+fn ai_tab(st: &State) -> AiTab {
+    ai_tabs(st).iter().map(|t| t.1).find(|t| *t == st.ai_tab).unwrap_or(AiTab::Limits)
+}
+
+const HEAT: f32 = 178.0;
+fn habits_height(st: &State) -> f32 {
+    let n = st.worth.projects(st.today(), st.ai_days).len().min(PROJECTS);
+    let plan = if n > 0 && st.cfg.ai.plan_price > 0 { 10.0 + 66.0 } else { 0.0 };
+    TABS + HEAT + if n > 0 { 10.0 + 44.0 + n as f32 * 26.0 } else { 0.0 } + plan
+}
+/// When limits fill up, on what, and whether the plan pays.
+fn habits(ui: &mut Ui, mut a: Rect) {
+    use smooth_core::spend::money;
+    let (st, c, today, days) = (ui.st, ui.c, ui.st.today(), ui.st.ai_days);
+    ui.segments(a.cut_top(TABS - 10.0), &[30, 90].map(|n| (plural(n as u64, "day", "days"), n == days, Act::AiDays(n))));
+    a.cut_top(10.0);
+
+    let r = a.cut_top(HEAT);
+    ui.card(r);
+    let mut q = r.inset(14.0, 11.0);
+    ui.text(tr("When you use the most"), q.cut_top(22.0), 13.0, 600, c.text);
+    q.cut_top(6.0);
+    let week = st.heat.week(today, days);
+    let top = week.iter().flatten().copied().fold(1.0, f32::max);
+    for i in 0..7 {
+        let d = if st.cfg.general.week_starts_monday { i } else { (i + 6) % 7 };
+        let mut l = q.cut_top(16.0);
+        ui.text(&capital(weekday_short(d)), l.cut_left(30.0), 11.0, 400, c.faint);
+        for (v, cell) in week[d].iter().zip(l.columns(24, 2.0)) {
+            let col = if *v > 0.0 { c.accent.alpha(0.18 + 0.82 * v / top) } else { c.track };
+            ui.p.fill(rect(cell.x, cell.y + 1.0, cell.w, 14.0), 3.0, col);
+        }
+    }
+    q.cut_left(30.0);
+    for (h, cell) in q.columns(4, 2.0).into_iter().enumerate() {
+        ui.text(&st.clock(h as i64 * 360), rect(cell.x, cell.y + 1.0, cell.w, 15.0), 10.5, 400, c.faint);
+    }
+
+    let projects = st.worth.projects(today, days);
+    let total: f64 = projects.iter().map(|p| p.1).sum();
+    if projects.is_empty() {
+        return;
+    }
+    a.cut_top(10.0);
+    let n = projects.len().min(PROJECTS);
+    let r = a.cut_top(44.0 + n as f32 * 26.0);
+    ui.card(r);
+    let mut q = r.inset(14.0, 11.0);
+    let mut h = q.cut_top(22.0);
+    let w = ui.p.measure(tr("By project"), 13.0, 600) + 10.0;
+    ui.text(tr("By project"), h.cut_left(w), 13.0, 600, c.text);
+    ui.right(tr("at the prices of the API"), h, 11.5, 400, c.faint);
+    for (name, v) in &projects[..n] {
+        let mut l = q.cut_top(26.0);
+        ui.right(&money(*v), l.cut_right(74.0), 13.0, 600, c.text);
+        ui.text(if name.is_empty() { "–" } else { name }, l.cut_left(130.0), 13.0, 400, c.dim);
+        l.cut_left(8.0);
+        let bar = rect(l.x, l.cy() - 3.0, l.w, 6.0);
+        ui.p.fill(bar, 3.0, c.track);
+        ui.p.fill(rect(bar.x, bar.y, (bar.w * (*v / projects[0].1) as f32).clamp(6.0, bar.w), 6.0), 3.0, c.good);
+    }
+    // For as many days as are known about.
+    let price = st.cfg.ai.plan_price as f64 * st.worth.known(today, days) as f64 / 30.0;
+    if price <= 0.0 {
+        return;
+    }
+    a.cut_top(10.0);
+    let r = a.cut_top(66.0);
+    ui.card(r);
+    let mut q = r.inset(14.0, 11.0);
+    let mut h = q.cut_top(22.0);
+    let times = total / price;
+    let shown = if times < 10.0 { format!("{times:.1}×") } else { format!("{times:.0}×") };
+    let shown = if smooth_core::i18n::decimal_comma() { shown.replace('.', ",") } else { shown };
+    let (text, col) = if times >= 1.0 { (tr("yes, {}"), c.good) } else { (tr("no, {}"), c.dim) };
+    let text = text.replace("{}", &shown);
+    let w = ui.p.measure(&text, 13.0, 600) + 6.0;
+    ui.right(&text, h.cut_right(w), 13.0, 600, col);
+    ui.text(tr("Is the plan worth it?"), h, 13.0, 600, c.text);
+    ui.text(&format!("Claude Code: {}  ·  {}: {}", money(total), tr("Subscription"), money(price)), q.cut_top(20.0), 12.0, 400, c.dim);
+}
 
 fn spending_height(st: &State) -> f32 {
     let n = st.spend.models(Date::of(utc(st))).len().min(MODELS);
@@ -741,7 +834,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         }
         return;
     }
-    if *w == What::Widget(Island::Ai) && !st.ai_spend {
+    if *w == What::Widget(Island::Ai) && ai_tab(st) == AiTab::Limits {
         let all: Vec<_> = plans(st).cloned().collect();
         for p in &all {
             let r = a.cut_top(plan_height(p, utc(st)));

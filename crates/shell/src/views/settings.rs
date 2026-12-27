@@ -507,6 +507,16 @@ fn rows(l: &mut List, p: Page) {
                     picks!(cfg.ai.month_limit, ai.month_limit; tr("Off") => 0, whole(20).as_str() => 20, whole(50).as_str() => 50, whole(100).as_str() => 100, whole(200).as_str() => 200, whole(500).as_str() => 500),
                 );
             }
+            l.section(tr("Statistics"));
+            l.toggle(tr("Statistics"), tr("Reads the logs of Claude Code on this PC, and sends them nowhere"), cfg.ai.stats, |c| c.ai.stats ^= true);
+            if cfg.ai.stats {
+                use smooth_core::spend::whole;
+                l.pick(
+                    tr("What your plan costs a month"),
+                    "",
+                    picks!(cfg.ai.plan_price, ai.plan_price; tr("Off") => 0, whole(20).as_str() => 20, whole(100).as_str() => 100, whole(200).as_str() => 200),
+                );
+            }
         }
         Page::Feeds => {
             l.section(tr("Weather"));
