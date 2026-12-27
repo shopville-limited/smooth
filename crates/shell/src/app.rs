@@ -12,18 +12,20 @@ use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, CpuShows, DiskShows, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::date::{Date, DAY};
 use smooth_core::edit::TextBox;
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{percent, span, tr};
 use smooth_core::release::{Memory, News, Version};
+use smooth_core::spend::{money, Reach};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
-use smooth_core::usage::{self, Turn};
+use smooth_core::usage::{self, Pace, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
 use smooth_platform::{audio, keys, layouts, media, net, notify, power, taskbar, tray, util, wins};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -70,6 +72,7 @@ pub enum Tick {
     Calendars,
     Github,
     Limits,
+    Spend,
     Cells,
     Agents,
     /// Is there a new version?
@@ -173,6 +176,8 @@ pub struct App {
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
+    /// What has been told about paces and costs, and for which time.
+    told: BTreeMap<String, i64>,
     /// When T3 Code last wrote something.
     agents_at: Option<(u64, std::time::SystemTime)>,
     // The pointer and the keyboard.
@@ -296,6 +301,7 @@ impl App {
             lister: wins::Lister::default(),
             walls: HashMap::new(),
             used_up: HashMap::new(),
+            told: store::load(&file("told.json")),
             agents_at: None,
             hover: None,
             pointer: None,
@@ -357,7 +363,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Spend, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.arrived();
@@ -695,6 +701,11 @@ impl App {
                 jobs::limits(&self.link, &self.st.cfg.ai);
                 self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
             }
+            Tick::Spend if self.st.cfg.ai.spend => {
+                jobs::spend(&self.link);
+                self.after(Tick::Spend, 10 * 60_000);
+            }
+            Tick::Spend => {}
             Tick::Cells => {
                 let _ = self.to.cells.send(());
                 self.after(Tick::Cells, 30_000);
@@ -810,7 +821,7 @@ impl App {
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
-                for t in [Tick::Weather, Tick::Calendars, Tick::Github] {
+                for t in [Tick::Weather, Tick::Calendars, Tick::Github, Tick::Spend] {
                     self.later(t, 8000);
                 }
                 let _ = self.to.net.send(net::Cmd::Refresh);
@@ -1170,6 +1181,21 @@ impl App {
                     self.dirty |= topic::LIMITS;
                 }
                 self.limits();
+            }
+            Msg::Spend(r) => {
+                let s = &mut st.spend;
+                match r {
+                    Ok(costs) => (s.costs, s.reach) = (costs, Reach::Fine),
+                    Err(why) => s.reach = why,
+                }
+                // Asking again with the same key would not help. A new one asks at once.
+                let stop = matches!(s.reach, Reach::NoKey | Reach::Refused);
+                if stop {
+                    s.costs.clear();
+                    self.cancel(Tick::Spend);
+                }
+                self.dirty |= topic::LIMITS | topic::VIEW;
+                self.spending();
             }
             Msg::Release(a) => self.newest(a),
             Msg::Fetched(v) => {
@@ -1868,6 +1894,7 @@ impl App {
     pub fn forget_password(&mut self) {
         self.st.wifi_ask = None;
         self.st.drafts.remove(&Field::WifiPassword);
+        self.st.drafts.remove(&Field::AdminKey);
     }
     pub fn close_menu(&mut self) {
         if self.shown.menu.take().is_some() {
@@ -2069,6 +2096,7 @@ impl App {
                 }
             }
         }
+        let calm = news.is_empty();
         if self.st.cfg.ai.warn && !self.quiet() {
             for (name, t, w) in news {
                 let what = crate::views::widgets::window_name(&w);
@@ -2082,6 +2110,73 @@ impl App {
                     Turn::Fresh => self.say(&format!("{name}: {}", tr("limit is back")), &what),
                 }
             }
+        }
+        if calm {
+            self.paces(now);
+        }
+    }
+    /// Whether the user wants to hear nothing of limits and costs now.
+    fn asleep(&self) -> bool {
+        let hour = self.st.now.rem_euclid(DAY) / 3600;
+        self.quiet() || self.st.cfg.ai.night && !(7..22).contains(&hour)
+    }
+    /// `true` the first time for that time. Resets are not known to the second.
+    fn tell_once(&mut self, what: String, at: i64) -> bool {
+        if self.told.get(&what).is_some_and(|t| (t - at).abs() < 3600) {
+            return false;
+        }
+        self.told.insert(what, at);
+        let _ = store::save(&file("told.json"), &self.told);
+        true
+    }
+    /// Say when a limit will not last, or when much of it is about to be lost. One at a time, the next one follows a minute later.
+    fn paces(&mut self, now: i64) {
+        if self.asleep() {
+            return;
+        }
+        let (fast, lost) = (self.st.cfg.ai.fast, self.st.cfg.ai.lost);
+        let mut found = vec![];
+        for (p, seat) in self.st.accounts.iter().zip(usage::seats(&self.st.cfg.ai, &self.st.accounts)) {
+            for w in p.windows.iter().filter(|_| seat != Seat::Hidden).map(|w| w.current(now)) {
+                match w.pace(p.seen, now) {
+                    Some(Pace::Fast(s)) if fast => {
+                        let body = tr("at this pace runs out in {}").replace("{}", &span(s));
+                        found.push((format!("fast:{}:{}", p.id, w.length), tr("Using it up too fast"), body, p.name.clone(), w))
+                    }
+                    Some(Pace::Lost(v)) if lost => {
+                        let body = format!("{}, {}", tr("{} about to be lost").replace("{}", &percent(v.round())), tr("resets in {}").replace("{}", &span(w.resets_at - now)));
+                        found.push((format!("lost:{}:{}", p.id, w.length), tr("Using too little"), body, p.name.clone(), w))
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for (key, title, body, name, w) in found {
+            if self.tell_once(key, w.resets_at) {
+                return self.say(&format!("{name}: {title}"), &format!("{}: {body}", crate::views::widgets::window_name(&w)));
+            }
+        }
+    }
+    /// Say when the API has cost as much as the user wants to hear about.
+    fn spending(&mut self) {
+        let ai = &self.st.cfg.ai;
+        if !ai.spend || self.st.spend.reach != Reach::Fine || self.asleep() {
+            return;
+        }
+        let (day_limit, month_limit) = (ai.day_limit as f64, ai.month_limit as f64);
+        let today = Date::of(util::now());
+        let s = &self.st.spend;
+        let (day, month, ahead) = (s.day(today), s.month(today), s.ahead(today));
+        let first = Date::new(today.y, today.m, 1).days() * DAY;
+        let month_text = format!("{}: {}", tr("This month"), money(month));
+        if day_limit > 0.0 && day >= day_limit && self.tell_once("day".into(), today.days() * DAY) {
+            self.say(tr("API spending"), &format!("{}: {}", tr("Today"), money(day)));
+        } else if month_limit > 0.0 && month >= month_limit {
+            if self.tell_once("month".into(), first) {
+                self.say(tr("API spending"), &month_text);
+            }
+        } else if month_limit > 0.0 && ahead >= month_limit && today.d >= 3 && self.tell_once("ahead".into(), first) {
+            self.say(tr("API spending"), &format!("{month_text}, {}", tr("about {} by the end").replace("{}", &money(ahead))));
         }
     }
     /// Agents have moved on. What matters most is told, unless the user is looking at T3 Code anyway.
@@ -2260,6 +2355,10 @@ impl App {
         }
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);
+        }
+        if was.ai.spend != now.ai.spend {
+            self.st.ai_spend &= now.ai.spend;
+            self.after(Tick::Spend, 0);
         }
         if was.ai != now.ai {
             self.after(Tick::Limits, 0);

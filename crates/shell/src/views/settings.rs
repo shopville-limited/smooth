@@ -480,6 +480,33 @@ fn rows(l: &mut List, p: Page) {
             l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != Island::Ai) } else { c.bar.order.push(Island::Ai) })));
             l.section(tr("Notifications"));
             l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
+            l.toggle(tr("Using it up too fast"), tr("When a limit runs out before it starts over"), cfg.ai.fast, |c| c.ai.fast ^= true);
+            l.toggle(tr("Using too little"), tr("When much of a limit is about to be lost"), cfg.ai.lost, |c| c.ai.lost ^= true);
+            l.toggle(tr("Quiet at night"), tr("From 22:00 to 7:00"), cfg.ai.night, |c| c.ai.night ^= true);
+            l.section(tr("API spending"));
+            l.toggle(tr("API spending"), tr("Asks Anthropic with an admin key, which stays in the Windows Credential Manager"), cfg.ai.spend, |c| c.ai.spend ^= true);
+            if cfg.ai.spend {
+                use smooth_core::spend::{whole, Reach};
+                let sub = match st.spend.reach {
+                    Reach::Waiting => "",
+                    Reach::NoKey => tr("Needs an admin key"),
+                    Reach::Refused => tr("Anthropic does not accept this key"),
+                    Reach::Silent => tr("No answer from Anthropic"),
+                    Reach::Fine => tr("The key is saved"),
+                };
+                l.field(tr("Admin key"), sub, Field::AdminKey, "sk-ant-admin…");
+                l.toggle(tr("Spending of today on the bar"), "", cfg.ai.spend_on_bar, |c| c.ai.spend_on_bar ^= true);
+                l.pick(
+                    tr("Tell me when a day costs"),
+                    "",
+                    picks!(cfg.ai.day_limit, ai.day_limit; tr("Off") => 0, whole(2).as_str() => 2, whole(5).as_str() => 5, whole(10).as_str() => 10, whole(20).as_str() => 20, whole(50).as_str() => 50),
+                );
+                l.pick(
+                    tr("Tell me when a month costs"),
+                    tr("Also when it is going to"),
+                    picks!(cfg.ai.month_limit, ai.month_limit; tr("Off") => 0, whole(20).as_str() => 20, whole(50).as_str() => 50, whole(100).as_str() => 100, whole(200).as_str() => 200, whole(500).as_str() => 500),
+                );
+            }
         }
         Page::Feeds => {
             l.section(tr("Weather"));

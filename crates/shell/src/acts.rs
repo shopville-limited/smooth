@@ -11,7 +11,7 @@ use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, layouts, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use smooth_platform::{apps, audio, clipboard, layouts, media, net, notify, power, secret, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::RECT;
 
@@ -171,6 +171,10 @@ impl App {
                 self.set_field(None);
                 self.st.tab = t;
                 self.dirty |= topic::VIEW;
+            }
+            Act::AiTab(spend) => {
+                self.st.ai_spend = spend;
+                self.dirty |= topic::VIEW | topic::LIMITS;
             }
             Act::Paste(id) => self.paste(id),
             Act::StashCopy(id) => self.copy_item(id),
@@ -620,6 +624,18 @@ impl App {
                     });
                 } else if !from.is_empty() {
                     self.say(tr("There is no such file"), &from);
+                }
+            }
+            Field::AdminKey => {
+                if text.is_empty() {
+                    return;
+                }
+                clear(self);
+                self.set_field(None);
+                if secret::plausible(&text) && secret::keep_admin_key(&text) {
+                    self.after(Tick::Spend, 0);
+                } else {
+                    self.say(tr("That did not work"), tr("Anthropic does not accept this key"));
                 }
             }
             Field::Name | Field::Font | Field::Github => self.set_field(None),

@@ -46,7 +46,32 @@ pub fn turn(was: f32, is: f32) -> Option<Turn> {
     }
 }
 
+/// A limit that is used up too fast or too slowly.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pace {
+    /// It is gone in that many seconds, before it starts over.
+    Fast(i64),
+    /// That many per cent will be lost soon.
+    Lost(f32),
+}
+
 impl Window {
+    /// Whether its pace is worth a word. `seen` is when the numbers were written.
+    pub fn pace(&self, seen: i64, now: i64) -> Option<Pace> {
+        let left = self.resets_at - now;
+        // Limits on a single model are not there to be used up.
+        if !self.label.is_empty() || self.length <= 0 || left <= 0 {
+            return None;
+        }
+        let week = self.length > 2 * DAY;
+        let (soon, late, enough) = if week { (DAY, DAY, 70.0) } else { (2 * 3600, 1800, 60.0) };
+        if self.used >= 30.0 && self.used < 99.5 && now - seen < 1800 {
+            if let Some(s) = self.runs_out(now).filter(|s| *s <= soon) {
+                return Some(Pace::Fast(s));
+            }
+        }
+        (left < late && self.used < enough).then_some(Pace::Lost(100.0 - self.used))
+    }
     /// The window as of `now`: after its reset nothing is used.
     pub fn current(&self, now: i64) -> Window {
         let over = self.resets_at > 0 && now >= self.resets_at;
@@ -303,6 +328,21 @@ mod tests {
     use super::*;
     fn win(used: f32, resets_at: i64, length: i64) -> Window {
         Window { label: String::new(), used, resets_at, length }
+    }
+    #[test]
+    fn a_pace_worth_a_word() {
+        let hour = 3600;
+        // Three of five hours gone, 80 % used: the rest lasts 45 minutes.
+        assert_eq!(win(80.0, 2 * hour, 5 * hour).pace(0, 0), Some(Pace::Fast(2700)));
+        assert_eq!(win(80.0, 2 * hour, 5 * hour).pace(-hour, 0), None, "old numbers say nothing about the pace");
+        assert_eq!(win(20.0, 4 * hour, 5 * hour).pace(0, 0), None, "too early to tell");
+        assert_eq!(win(50.0, 2 * hour, 5 * hour).pace(0, 0), None, "just right");
+        assert_eq!(win(40.0, 1000, 5 * hour).pace(-hour, 0), Some(Pace::Lost(60.0)));
+        assert_eq!(win(65.0, 1000, 5 * hour).pace(0, 0), None);
+        assert_eq!(win(38.0, 18 * hour, 7 * DAY).pace(0, 0), Some(Pace::Lost(62.0)));
+        assert_eq!(win(38.0, 30 * hour, 7 * DAY).pace(0, 0), None);
+        assert_eq!(win(38.0, -5, 7 * DAY).pace(0, 0), None, "it has started over");
+        assert_eq!(Window { label: "Opus".into(), ..win(5.0, 1000, 7 * DAY) }.pace(0, 0), None);
     }
     #[test]
     fn reads_claude() {

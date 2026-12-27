@@ -112,11 +112,20 @@ pub enum Field {
     Calendar,
     /// A file or address with limits.
     Limits,
+    /// For what the API has cost.
+    AdminKey,
     Name,
     Font,
     Filter,
     /// The search in what was copied.
     Clips,
+}
+
+impl Field {
+    /// Shown as dots, never copied and never read out.
+    pub fn secret(self) -> bool {
+        matches!(self, Field::WifiPassword | Field::AdminKey)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -180,6 +189,8 @@ pub enum Act {
     TimerPause,
     TimerStop,
     Tab(Tab),
+    /// In the panel of the limits: what they have cost instead.
+    AiTab(bool),
     /// Copy it and put it where the user was writing.
     Paste(u64),
     StashCopy(u64),
@@ -421,6 +432,8 @@ pub struct State {
     pub stash: Stash,
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
+    pub spend: smooth_core::spend::Spend,
+    pub ai_spend: bool,
     pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
     pub update: Update,
@@ -517,6 +530,8 @@ impl State {
             stash: Default::default(),
             screen: Default::default(),
             accounts: vec![],
+            spend: Default::default(),
+            ai_spend: false,
             found: Default::default(),
             github: vec![],
             update: Update::default(),

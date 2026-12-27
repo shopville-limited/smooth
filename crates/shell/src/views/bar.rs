@@ -145,7 +145,8 @@ fn detail(st: &State, i: Island) -> String {
         Island::Ai => {
             let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}", p.name, percent(st.cfg.ai.shown(w.used / 100.0)))).collect();
             let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
-            what + &all.join(", ")
+            let cost = spent(st).map(|v| format!("{}: {}", tr("Today"), smooth_core::spend::money(v)));
+            what + &all.into_iter().chain(cost).collect::<Vec<_>>().join(", ")
         }
         Island::Github => format!("{} {}", st.github.iter().find(|d| d.0 == Date::of(st.now)).map_or(0, |d| d.2), tr("today")),
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
@@ -204,6 +205,23 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
 fn on_bar(st: &State) -> impl Iterator<Item = (&smooth_core::usage::Plan, smooth_core::usage::Window)> {
     let seats = smooth_core::usage::seats(&st.cfg.ai, &st.accounts);
     st.accounts.iter().zip(seats).filter(|x| x.1 == smooth_core::config::Seat::Bar).filter_map(|(p, _)| Some((p, p.main(st.cfg.ai.number, utc(st))?)))
+}
+
+/// What the API has cost today, if it belongs on the bar.
+fn spent(st: &State) -> Option<f64> {
+    let ai = &st.cfg.ai;
+    (ai.spend && ai.spend_on_bar && st.spend.reach == smooth_core::spend::Reach::Fine).then(|| st.spend.day(Date::of(utc(st))))
+}
+fn cost(f: &mut Flow, st: &State) {
+    let Some(v) = spent(st) else { return };
+    let (s, col) = (smooth_core::spend::short(v), f.c.text);
+    if f.edge.vertical() {
+        f.gap(2.0);
+        f.line(&s, 11.0, 600, col);
+    } else {
+        f.gap(8.0);
+        f.text(&s, 13.0, 600, col);
+    }
 }
 
 pub fn percent(v: f32) -> String {
@@ -497,6 +515,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 ui.p.ring(r.cx(), r.cy(), 10.6 - 3.7 * i as f32, 2.3, st.cfg.ai.shown(v), if v > 0.8 { load_color(&c, v) } else { c.dim }, load_track(&c, v));
             }
         });
+        cost(f, st);
         return f.gap(pad);
     }
     if f.edge.vertical() {
@@ -616,6 +635,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(7.0);
                 f.text(tr("AI limits"), 12.5, 400, c.dim);
             }
+            cost(f, st);
         }
         Island::Github => {
             let today = st.github.iter().find(|d| d.0 == day).map_or(0, |d| d.2);
@@ -722,6 +742,7 @@ fn column_widget(f: &mut Flow, st: &State, i: Island) {
                 }
                 f.line(&percent(shown), 11.0, 600, c.text);
             }
+            cost(f, st);
         }
         Island::Github => {
             let today = st.github.iter().find(|d| d.0 == day).map_or(0, |d| d.2);

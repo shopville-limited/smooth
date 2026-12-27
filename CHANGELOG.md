@@ -3,6 +3,15 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.112
+
+### New
+
+- *AI limits* tell when a limit is used up too fast, and when much of it is about to be lost. Both can be switched off in
+  *Settings → AI limits*, and are quiet at night.
+- What the Anthropic API has cost today and this month, day by day and by model. It needs an admin key, which stays in the Windows
+  Credential Manager. Smooth can tell when a day or a month costs more than you want.
+
 ## 0.6.111
 
 ### New

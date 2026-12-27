@@ -356,6 +356,18 @@ pub struct Ai {
     pub count: Count,
     pub detail: Detail,
     pub warn: bool,
+    /// Tell when a limit will not last until it starts over.
+    pub fast: bool,
+    /// Tell when much of a limit is about to be lost.
+    pub lost: bool,
+    /// Nothing of this from 22 to 7.
+    pub night: bool,
+    /// Ask what the API has cost.
+    pub spend: bool,
+    pub spend_on_bar: bool,
+    /// Dollars worth telling about; 0 for none.
+    pub day_limit: u32,
+    pub month_limit: u32,
     /// By account. For the others see `usage::seats`.
     pub accounts: BTreeMap<String, Seat>,
 }
@@ -458,7 +470,24 @@ impl Default for Feeds {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self {
+            t3: true,
+            claude: true,
+            codex: true,
+            sources: vec![],
+            number: Number::Fullest,
+            count: Count::Left,
+            detail: Detail::Rings,
+            warn: true,
+            fast: true,
+            lost: true,
+            night: true,
+            spend: false,
+            spend_on_bar: true,
+            day_limit: 0,
+            month_limit: 0,
+            accounts: BTreeMap::new(),
+        }
     }
 }
 impl Ai {

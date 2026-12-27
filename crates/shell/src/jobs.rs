@@ -6,6 +6,7 @@ use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::removal::Remove;
+use smooth_core::spend::{self, Cost, Reach};
 use smooth_core::stash::{is_shot, Picture, StashKind};
 use smooth_core::usage::{self, Plan};
 use smooth_platform as os;
@@ -59,6 +60,8 @@ pub enum Msg {
     Events(Vec<Event>, BTreeMap<String, String>),
     Github(Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
+    /// What the API has cost this month, or why nobody knows.
+    Spend(Result<Vec<Cost>, Reach>),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
@@ -458,6 +461,30 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         }
     });
 }
+/// Ask what the API has cost this month.
+pub fn spend(link: &Link) {
+    let link = link.clone();
+    thread("spend", move || link.send(Msg::Spend(costs())));
+}
+fn costs() -> Result<Vec<Cost>, Reach> {
+    let key = os::secret::admin_key().ok_or(Reach::NoKey)?;
+    let headers = format!("x-api-key: {key}\r\nanthropic-version: 2023-06-01");
+    let today = Date::of(os::util::now());
+    let from = Date::new(today.y, today.m, 1);
+    let (mut all, mut next) = (vec![], None::<String>);
+    for _ in 0..20 {
+        let t = os::web::get_with(&spend::address(from, next.as_deref()), &headers).map_err(|e| if os::web::refused(&e) { Reach::Refused } else { Reach::Silent })?;
+        let (costs, more) = spend::page(&t).ok_or(Reach::Silent)?;
+        all.extend(costs);
+        next = more;
+        if next.is_none() {
+            return Ok(all);
+        }
+    }
+    // Half of the costs would be taken for all of them.
+    Err(Reach::Silent)
+}
+
 /// A page, asked for at most every five minutes.
 fn fetched(url: &str) -> String {
     static KEPT: Mutex<Vec<(String, Instant, String)>> = Mutex::new(vec![]);

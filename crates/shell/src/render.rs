@@ -172,6 +172,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.cfg.bar.order = vec![Island::Disk, Island::Memory, Island::Cpu, Island::Gpu, Island::Batteries, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::ShowDesktop];
             (st.cfg.bar.joined, st.cfg.bar.icon_size) = (true, 31.0);
             (st.cfg.bar.reading_colors, st.cfg.bar.large_clock, st.cfg.bar.active_tile, st.cfg.bar.dim_closed) = (true, true, true, true);
+            st.cfg.ai.spend = true;
             return Some(vec![]);
         }
         "quick" => What::Quick(Quick::Main),
@@ -222,6 +223,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
         "batteries" => What::Widget(Island::Batteries),
+        "limits" | "spend" => {
+            (st.cfg.ai.spend, st.ai_spend) = (true, name == "spend");
+            (st.cfg.ai.day_limit, st.cfg.ai.month_limit) = (5, 50);
+            What::Widget(Island::Ai)
+        }
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-keyboard" => What::Menu(Menu::Keyboard),
@@ -746,6 +752,12 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         plan("claude", "Claude", "Claude", vec![win("", 58.0, 7200, 18000), win("", 34.0, 4 * 86400, 7 * 86400)], 0),
         plan("codex", "Codex", "Codex", vec![win("", 81.0, 9000, 18000), win("", 61.0, 2 * 86400, 7 * 86400)], 4000),
     ];
+    let today = Date::of(utc);
+    st.spend.reach = smooth_core::spend::Reach::Fine;
+    st.spend.costs = (1..=today.d)
+        .flat_map(|d| [("claude-opus-5", 13), ("claude-sonnet-5", 7), ("claude-haiku-4-5", 3)].map(|(m, k)| (d, m, (d as usize * k) % 11)))
+        .map(|(d, m, n)| smooth_core::spend::Cost { day: Date::new(today.y, today.m, d), model: m.into(), usd: n as f64 * 0.17 })
+        .collect();
     st.found = crate::jobs::Found { t3: Some(2), claude: true, ..Default::default() };
     st.github = (0..200).map(|i| (day.add(i - 199), [0, 2, 1, 3, 4, 0, 1][(i * i) as usize % 7], (i * i) as u32 % 7 * 2)).map(|(d, l, n)| (d, l, if l == 0 { 0 } else { n.max(1) })).collect();
     for d in 0..7 {

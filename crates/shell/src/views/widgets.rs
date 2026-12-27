@@ -5,7 +5,7 @@ use crate::ui::*;
 use smooth_core::config::{Count, Island, Seat};
 use smooth_core::date::{Date, DAY};
 use smooth_core::i18n::{capital, plural, span, tr, weekday, weekday_short};
-use smooth_core::usage::{seats, Plan, Window};
+use smooth_core::usage::{seats, Pace, Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::{Button, Cmd, Player};
 use smooth_platform::wins::Win;
@@ -35,7 +35,15 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Gpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 80.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
-            Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
+            Island::Ai => {
+                let tabs = if st.cfg.ai.spend { TABS } else { 0.0 };
+                let rest = match () {
+                    _ if st.ai_spend => spending_height(st),
+                    _ if plans(st).next().is_none() => 210.0,
+                    _ => plans_height(st) - 10.0,
+                };
+                (404.0, (PAD * 2.0 + 34.0 + tabs + rest).min(max).min(620.0))
+            }
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
@@ -369,8 +377,17 @@ fn trouble(p: &Plan, now: i64) -> Option<String> {
     let soon = p.windows.iter().filter(|w| w.used < 99.5).filter_map(|w| Some((w.runs_out(now)?, w)));
     soon.min_by_key(|s| s.0).map(|(s, w)| format!("{}: {}", window_name(w), tr("at this pace runs out in {}").replace("{}", &span(s))))
 }
+/// The most that is about to be lost.
+fn unused(p: &Plan, now: i64) -> Option<String> {
+    let of = |w: &Window| match w.current(now).pace(p.seen, now) {
+        Some(Pace::Lost(v)) => Some((v, w.clone())),
+        _ => None,
+    };
+    let (v, w) = p.windows.iter().filter_map(of).max_by(|a, b| a.0.total_cmp(&b.0))?;
+    Some(format!("{}: {}", window_name(&w), tr("{} about to be lost").replace("{}", &smooth_core::i18n::percent(v.round()))))
+}
 fn plan_height(p: &Plan, now: i64) -> f32 {
-    let lines = trouble(p, now).is_some() as u8 + (p.spare > 0) as u8;
+    let lines = trouble(p, now).is_some() as u8 + unused(p, now).is_some() as u8 + (p.spare > 0) as u8;
     26.0 + HEAD + p.windows.len() as f32 * LIMIT + lines as f32 * LINE + 10.0
 }
 fn plans_height(st: &State) -> f32 {
@@ -386,6 +403,13 @@ fn limits(ui: &mut Ui, mut a: Rect) {
     title(ui, &mut a, tr("AI limits"), "");
     ui.icon_button(gear, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Ai)));
     a.cut_top(4.0);
+    if st.cfg.ai.spend {
+        ui.segments(a.cut_top(TABS - 10.0), &[(tr("Limits").into(), !st.ai_spend, Act::AiTab(false)), (tr("Spending").into(), st.ai_spend, Act::AiTab(true))]);
+        a.cut_top(10.0);
+        if st.ai_spend {
+            return spending(ui, a);
+        }
+    }
     if plans(st).next().is_none() {
         let foot = a.cut_bottom(36.0);
         ui.empty(a, g::BOLT, tr("No numbers yet"), tr("Choose where they should come from"));
@@ -393,6 +417,76 @@ fn limits(ui: &mut Ui, mut a: Rect) {
         return;
     }
     ui.out.body = Some((a, plans_height(st)));
+}
+const TABS: f32 = 48.0;
+const MODELS: usize = 4;
+
+fn spending_height(st: &State) -> f32 {
+    let n = st.spend.models(Date::of(utc(st))).len().min(MODELS);
+    if n == 0 {
+        210.0
+    } else {
+        78.0 + 10.0 + 132.0 + 10.0 + 44.0 + n as f32 * 26.0
+    }
+}
+/// What the API has cost: today, this month, day by day and by model.
+fn spending(ui: &mut Ui, mut a: Rect) {
+    use smooth_core::spend::{money, Reach};
+    let (st, c) = (ui.st, ui.c);
+    let (s, ai, today) = (&st.spend, &st.cfg.ai, Date::of(utc(st)));
+    let models = s.models(today);
+    if models.is_empty() {
+        let (title, ask) = match s.reach {
+            Reach::NoKey => (tr("Needs an admin key"), true),
+            Reach::Refused => (tr("Anthropic does not accept this key"), true),
+            Reach::Silent => (tr("No answer from Anthropic"), false),
+            Reach::Waiting | Reach::Fine => (tr("Nothing spent yet"), false),
+        };
+        if ask {
+            ui.button(a.cut_bottom(36.0), None, tr("Open settings"), Kind::Normal, Act::Open(What::Settings(Page::Ai)));
+        }
+        return ui.empty(a, g::BOLT, title, "");
+    }
+    let (day, month) = (s.day(today), s.month(today));
+    let left = |limit: u32, v: f64| if limit as f64 > v { tr("{} left").replace("{}", &money(limit as f64 - v)) } else { String::new() };
+    let cells = [(tr("Today"), day, ai.day_limit, left(ai.day_limit, day)), (tr("This month"), month, ai.month_limit, tr("about {} by the end").replace("{}", &money(s.ahead(today))))];
+    for ((label, v, limit, sub), r) in cells.into_iter().zip(a.cut_top(78.0).columns(2, 10.0)) {
+        ui.card(r);
+        let (x, w) = (r.x + 14.0, r.w - 24.0);
+        ui.text(label, rect(x, r.y + 9.0, w, 16.0), 12.0, 400, c.dim);
+        ui.text(&money(v), rect(x, r.y + 26.0, w, 26.0), 20.0, 600, if limit > 0 && v >= limit as f64 { c.bad } else { c.text });
+        ui.text(&sub, rect(x, r.y + 54.0, w, 16.0), 11.5, 400, c.faint);
+    }
+    a.cut_top(10.0);
+    let r = a.cut_top(132.0);
+    ui.card(r);
+    let mut q = r.inset(14.0, 11.0);
+    ui.text(&smooth_core::i18n::month_year(today), q.cut_top(22.0), 13.0, 600, c.text);
+    let days: Vec<f64> = (1..=today.month_len()).map(|d| s.day(Date::new(today.y, today.m, d))).collect();
+    let top = days.iter().copied().fold(0.01, f64::max);
+    for (n, (v, b)) in days.iter().zip(q.columns(days.len(), 3.0)).enumerate() {
+        let h = ((v / top) as f32 * b.h).max(3.0);
+        let col = match (n + 1).cmp(&(today.d as usize)) {
+            std::cmp::Ordering::Less => c.accent.alpha(0.5),
+            std::cmp::Ordering::Equal => c.accent,
+            std::cmp::Ordering::Greater => c.track,
+        };
+        ui.p.fill(rect(b.x, b.bottom() - h, b.w, h), 2.0, col);
+    }
+    a.cut_top(10.0);
+    let n = models.len().min(MODELS);
+    let r = a.cut_top(44.0 + n as f32 * 26.0);
+    ui.card(r);
+    let mut q = r.inset(14.0, 11.0);
+    ui.text(tr("By model"), q.cut_top(22.0), 13.0, 600, c.text);
+    for (name, v) in &models[..n] {
+        let mut l = q.cut_top(26.0);
+        ui.right(&money(*v), l.cut_right(74.0), 13.0, 600, c.text);
+        ui.text(if name.is_empty() { tr("Other tools") } else { name }, l.cut_left(110.0), 13.0, 400, c.dim);
+        let bar = rect(l.x, l.cy() - 3.0, l.w, 6.0);
+        ui.p.fill(bar, 3.0, c.track);
+        ui.p.fill(rect(bar.x, bar.y, (bar.w * (*v / month.max(0.01)) as f32).clamp(6.0, bar.w), 6.0), 3.0, c.accent);
+    }
 }
 fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     let (st, c, now) = (ui.st, ui.c, utc(ui.st));
@@ -447,6 +541,9 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     }
     if let Some(t) = trouble(p, now) {
         ui.text(&t, q.cut_top(LINE), 12.0, 400, c.warn);
+    }
+    if let Some(t) = unused(p, now) {
+        ui.text(&t, q.cut_top(LINE), 12.0, 400, c.accent);
     }
     if p.spare > 0 {
         ui.text(&plural(p.spare as u64, "reset left to use", "resets left to use"), q.cut_top(LINE), 12.0, 400, c.dim);
@@ -643,7 +740,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         }
         return;
     }
-    if *w == What::Widget(Island::Ai) {
+    if *w == What::Widget(Island::Ai) && !st.ai_spend {
         let all: Vec<_> = plans(st).cloned().collect();
         for p in &all {
             let r = a.cut_top(plan_height(p, utc(st)));
