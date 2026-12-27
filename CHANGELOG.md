@@ -3,6 +3,17 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.114
+
+### New
+
+- *Settings → Privacy → Hide pop-ups while presenting*: no notifications, login codes and screenshots in the pill during a
+  presentation, a game or a video in full screen. Notifications wait in the *Home panel*, and news of AI limits is told afterwards.
+
+### Fixed
+
+- *Alt+Tab* lists the windows by when they were used. One that stays on top, such as a small video, no longer comes first.
+
 ## 0.6.113
 
 ### New

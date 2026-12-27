@@ -614,3 +614,5 @@ no, {} = hayır, {}
 Subscription = Abonelik
 Reads the logs of Claude Code on this PC, and sends them nowhere = Bu bilgisayardaki Claude Code günlüklerini okur ve hiçbir yere göndermez
 What your plan costs a month = Planının aylık ücreti
+Hide pop-ups while presenting = Sunum sırasında açılır bildirimleri gizle
+Keeps alerts, login codes and screenshots off the pill in full screen = Tam ekranda bildirimleri, giriş kodlarını ve ekran görüntülerini hapta gizler

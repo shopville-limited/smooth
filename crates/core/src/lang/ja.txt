@@ -614,3 +614,5 @@ no, {} = いいえ、{}
 Subscription = サブスクリプション
 Reads the logs of Claude Code on this PC, and sends them nowhere = このPCのClaude Codeのログを読み取ります。どこにも送信しません
 What your plan costs a month = プランの月額料金
+Hide pop-ups while presenting = プレゼン中はポップアップを非表示
+Keeps alerts, login codes and screenshots off the pill in full screen = 全画面表示中は通知・認証コード・スクリーンショットをピルに出しません

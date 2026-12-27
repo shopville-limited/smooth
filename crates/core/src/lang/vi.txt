@@ -615,3 +615,5 @@ no, {} = không, {}
 Subscription = Gói đăng ký
 Reads the logs of Claude Code on this PC, and sends them nowhere = Đọc nhật ký của Claude Code trên PC này và không gửi đi đâu
 What your plan costs a month = Gói của bạn giá bao nhiêu mỗi tháng
+Hide pop-ups while presenting = Ẩn thông báo nổi khi trình chiếu
+Keeps alerts, login codes and screenshots off the pill in full screen = Ẩn cảnh báo, mã đăng nhập và ảnh chụp trên thanh thuốc ở toàn màn hình

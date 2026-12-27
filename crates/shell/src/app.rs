@@ -1982,6 +1982,10 @@ impl App {
     pub fn quiet(&self) -> bool {
         self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
     }
+    /// Suppress pill pop-ups (including login codes and screenshots) while Windows reports a presentation or full-screen view.
+    pub fn presenting_quiet(&self) -> bool {
+        self.st.cfg.alerts.quiet_when_presenting && wins::presenting()
+    }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
         // The same thing said twice: by a program and by the phone, or as a balloon that Windows
@@ -1994,6 +1998,9 @@ impl App {
         }
         // The agents of T3 Code are told about by `agents`, which knows the thread.
         if self.st.cfg.alerts.agents != Agents::Off && self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) {
+            return;
+        }
+        if self.presenting_quiet() {
             return;
         }
         if self.tells_alone() && !n.silent && !self.quiet() && !self.game {
@@ -2109,6 +2116,10 @@ impl App {
     }
     /// Say when a limit is nearly used up, and when it is back.
     fn limits(&mut self) {
+        // It is told afterwards: what was used before stays remembered until then.
+        if self.presenting_quiet() {
+            return;
+        }
         let now = util::now();
         let seats = usage::seats(&self.st.cfg.ai, &self.st.accounts);
         let mut news = vec![];
@@ -2154,7 +2165,7 @@ impl App {
     /// Whether the user wants to hear nothing of limits and costs now.
     fn asleep(&self) -> bool {
         let hour = self.st.now.rem_euclid(DAY) / 3600;
-        self.quiet() || self.st.cfg.ai.night && !(7..22).contains(&hour)
+        self.quiet() || self.presenting_quiet() || self.st.cfg.ai.night && !(7..22).contains(&hour)
     }
     /// `true` the first time for that time. Resets are not known to the second.
     fn tell_once(&mut self, what: String, at: i64) -> bool {

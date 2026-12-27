@@ -611,3 +611,5 @@ no, {} = no, {}
 Subscription = Abbonamento
 Reads the logs of Claude Code on this PC, and sends them nowhere = Legge i registri di Claude Code su questo PC e non li invia da nessuna parte
 What your plan costs a month = Quanto costa il tuo piano al mese
+Hide pop-ups while presenting = Nascondi avvisi in presentazione
+Keeps alerts, login codes and screenshots off the pill in full screen = Nasconde avvisi, codici e schermate nella pillola a schermo intero

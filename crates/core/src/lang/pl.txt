@@ -611,3 +611,5 @@ no, {} = nie, {}
 Subscription = Abonament
 Reads the logs of Claude Code on this PC, and sends them nowhere = Czyta dzienniki Claude Code na tym komputerze i nigdzie ich nie wysyła
 What your plan costs a month = Ile kosztuje abonament miesięcznie
+Hide pop-ups while presenting = Ukryj powiadomienia podczas prezentacji
+Keeps alerts, login codes and screenshots off the pill in full screen = Ukrywa powiadomienia, kody i zrzuty w pigułce na pełnym ekranie

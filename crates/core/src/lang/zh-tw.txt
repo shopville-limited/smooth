@@ -614,3 +614,5 @@ no, {} = 否，{}
 Subscription = 訂閱
 Reads the logs of Claude Code on this PC, and sends them nowhere = 讀取此電腦上 Claude Code 的記錄，不會傳送到任何地方
 What your plan costs a month = 訂閱每月費用
+Hide pop-ups while presenting = 簡報時隱藏彈出通知
+Keeps alerts, login codes and screenshots off the pill in full screen = 全螢幕時不在膠囊中顯示通知、驗證碼與截圖

@@ -612,3 +612,5 @@ no, {} = ne, {}
 Subscription = Předplatné
 Reads the logs of Claude Code on this PC, and sends them nowhere = Čte záznamy Claude Code v tomto počítači a nikam je neposílá
 What your plan costs a month = Kolik stojí předplatné za měsíc
+Hide pop-ups while presenting = Skrýt vyskakovací okna při prezentaci
+Keeps alerts, login codes and screenshots off the pill in full screen = Skryje oznámení, kódy a snímky v pilulce na celé obrazovce

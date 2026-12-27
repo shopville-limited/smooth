@@ -612,3 +612,5 @@ no, {} = nem, {}
 Subscription = Előfizetés
 Reads the logs of Claude Code on this PC, and sends them nowhere = A Claude Code naplóit olvassa ezen a gépen, és sehová sem küldi
 What your plan costs a month = Mennyibe kerül az előfizetésed havonta
+Hide pop-ups while presenting = Felugrók elrejtése bemutató közben
+Keeps alerts, login codes and screenshots off the pill in full screen = Elrejti az értesítéseket, kódokat és képeket teljes képernyőn

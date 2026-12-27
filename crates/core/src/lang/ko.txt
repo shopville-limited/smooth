@@ -613,3 +613,5 @@ no, {} = 아니요, {}
 Subscription = 구독
 Reads the logs of Claude Code on this PC, and sends them nowhere = 이 PC의 Claude Code 로그를 읽으며 어디에도 보내지 않습니다
 What your plan costs a month = 요금제의 월 비용
+Hide pop-ups while presenting = 발표 중 팝업 숨기기
+Keeps alerts, login codes and screenshots off the pill in full screen = 전체 화면 중 알림, 로그인 코드, 스크린샷을 필에 표시하지 않습니다

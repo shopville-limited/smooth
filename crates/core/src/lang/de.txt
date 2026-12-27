@@ -612,3 +612,5 @@ no, {} = nein, {}
 Subscription = Abo
 Reads the logs of Claude Code on this PC, and sends them nowhere = Liest die Protokolle von Claude Code auf diesem PC und sendet sie nirgendwohin
 What your plan costs a month = Was dein Abo im Monat kostet
+Hide pop-ups while presenting = Pop-ups beim Präsentieren ausblenden
+Keeps alerts, login codes and screenshots off the pill in full screen = Hält Hinweise, Codes und Screenshots im Vollbild von der Pille fern
