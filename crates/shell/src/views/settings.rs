@@ -295,6 +295,10 @@ fn rows(l: &mut List, p: Page) {
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
             }
             l.toggle(tr("Join the readings"), tr("Disk, memory, processor and GPU share one background when side by side"), cfg.bar.joined, |c| c.bar.joined ^= true);
+            l.toggle(tr("A colour for every reading"), "", cfg.bar.reading_colors, |c| c.bar.reading_colors ^= true);
+            if cfg.bar.edge.vertical() {
+                l.toggle(tr("Large clock"), "", cfg.bar.large_clock, |c| c.bar.large_clock ^= true);
+            }
             if cfg.bar.order.contains(&Island::Cpu) {
                 l.pick(tr("On the processor island"), "", picks!(cfg.bar.cpu, bar.cpu; tr("Usage") => CpuShows::Usage, tr("With clock") => CpuShows::Both));
             }
@@ -317,6 +321,7 @@ fn rows(l: &mut List, p: Page) {
                 let color = l.ui.c.text;
                 l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
             }
+            l.toggle(tr("Highlight the app in use"), "", cfg.bar.active_tile, |c| c.bar.active_tile ^= true);
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
             for id in &cfg.bar.hidden_apps {

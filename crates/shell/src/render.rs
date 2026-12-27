@@ -171,6 +171,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "bar-joined" => {
             st.cfg.bar.order = vec![Island::Disk, Island::Memory, Island::Cpu, Island::Gpu, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::ShowDesktop];
             (st.cfg.bar.joined, st.cfg.bar.icon_size) = (true, 31.0);
+            (st.cfg.bar.reading_colors, st.cfg.bar.large_clock, st.cfg.bar.active_tile) = (true, true, true);
             return Some(vec![]);
         }
         "quick" => What::Quick(Quick::Main),

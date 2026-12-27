@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.109
+
+### New
+
+- Disk, memory, processor and graphics card can each have a colour of their own: *Settings → Bar → A colour for every reading*.
+- A large clock with the hours above the minutes, for a bar on the left or right: *Settings → Bar → Large clock*.
+- The app in use can stand on a coloured tile: *Settings → Bar → Highlight the app in use*.
+
 ## 0.6.108
 
 ### Fixed

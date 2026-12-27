@@ -220,6 +220,12 @@ pub struct Bar {
     pub gpu: GpuShows,
     /// The readings of the computer that stand side by side share one piece of glass.
     pub joined: bool,
+    /// Each of them has a colour of its own, as long as it is not nearly full.
+    pub reading_colors: bool,
+    /// Hours above minutes, in a column with room for it.
+    pub large_clock: bool,
+    /// A tile behind the app in use instead of a mark beside it.
+    pub active_tile: bool,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -401,6 +407,9 @@ impl Default for Bar {
             cpu: CpuShows::Usage,
             gpu: GpuShows::Usage,
             joined: false,
+            reading_colors: false,
+            large_clock: false,
+            active_tile: false,
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),

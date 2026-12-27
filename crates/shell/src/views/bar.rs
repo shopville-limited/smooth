@@ -4,7 +4,7 @@ use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
-use smooth_core::color::{Color, Palette};
+use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::config::{Ai, Count, CpuShows, Detail, DiskShows, Edge, GpuShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
@@ -236,11 +236,26 @@ pub fn speed(v: f64) -> String {
     format!("{}{}", bytes(v as u64), tr("/s"))
 }
 
-fn gauge(f: &mut Flow, v: f32, glyph: char) {
+/// The colour of a reading. Nearly full looks the same on all of them.
+fn reading_color(st: &State, c: &Palette, i: Island, v: f32) -> Color {
+    if !st.cfg.bar.reading_colors || v > 0.8 {
+        return load_color(c, v);
+    }
+    let (dark, light) = match i {
+        Island::Disk => (0x6ea8ff, 0x2f6fe0),
+        Island::Memory => (0xb48cff, 0x7b4fd0),
+        Island::Cpu => (0x4fd1a5, 0x14875f),
+        Island::Gpu => (0xff9f6b, 0xc2571a),
+        _ => return load_color(c, v),
+    };
+    rgb(if c.dark { dark } else { light })
+}
+fn gauge(f: &mut Flow, st: &State, i: Island, v: f32, glyph: char) {
     let c = f.c;
+    let col = reading_color(st, &c, i, v);
     f.add(24.0, |ui, r| {
-        ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, load_color(&c, v), c.track);
-        ui.p.icon(glyph, r, 10.0, c.dim);
+        ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, col, c.track);
+        ui.p.icon(glyph, r, 10.0, if st.cfg.bar.reading_colors { col } else { c.dim });
     });
 }
 
@@ -432,8 +447,19 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 if vertical {
                     let clock = st.clock(minutes(st.now));
                     let (time, suffix) = clock.split_once(' ').unwrap_or((&clock, ""));
+                    let date = format!("{} {}", weekday_short(day.weekday()), day.d);
+                    if let Some((h, m)) = time.split_once(':').filter(|_| st.cfg.bar.large_clock && ctx.work.h >= 600.0) {
+                        f.gap(2.0);
+                        f.line(h, 18.0, 600, c.text);
+                        f.line(m, 18.0, 400, c.accent);
+                        if !suffix.is_empty() {
+                            f.line(suffix, 10.0, 400, c.dim);
+                        }
+                        f.gap(3.0);
+                        return f.line(&date, 10.5, 400, c.dim);
+                    }
                     if !short {
-                        f.line(&format!("{} {}", weekday_short(day.weekday()), day.d), 10.5, 400, c.dim);
+                        f.line(&date, 10.5, 400, c.dim);
                     }
                     f.line(time, 12.5, 600, c.text);
                     if !tiny && !suffix.is_empty() {
@@ -470,7 +496,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Memory => {
             let s = &st.stats;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
-            gauge(f, v, g::MEMORY);
+            gauge(f, st, i, v, g::MEMORY);
             f.gap(8.0);
             f.sized(&percent(v), "88%", 13.0, 600, c.text);
             f.gap(6.0);
@@ -491,7 +517,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 while h.len() < 30 {
                     h.insert(0, 0.0);
                 }
-                ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
+                ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, reading_color(st, &c, i, v), true);
             });
         }
         Island::Gpu => {
@@ -516,7 +542,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     while h.len() < 30 {
                         h.insert(0, 0.0);
                     }
-                    ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, s.gpu), true);
+                    ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, reading_color(st, &c, i, s.gpu), true);
                 });
             }
         }
@@ -525,14 +551,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             match st.cfg.bar.disk {
                 DiskShows::Free => {
                     let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
-                    gauge(f, v, g::DISK);
+                    gauge(f, st, i, v, g::DISK);
                     f.gap(8.0);
                     f.text(&bytes(d.free), 13.0, 600, c.text);
                     f.gap(5.0);
                     f.text(tr("free"), 12.5, 400, c.dim);
                 }
                 DiskShows::Activity => {
-                    gauge(f, d.busy, g::DISK);
+                    gauge(f, st, i, d.busy, g::DISK);
                     f.gap(8.0);
                     f.sized(&percent(d.busy), "88%", 13.0, 600, c.text);
                 }
@@ -632,7 +658,7 @@ fn column_widget(f: &mut Flow, st: &State, i: Island) {
                 },
                 _ => (g::CPU, s.cpu, percent(s.cpu)),
             };
-            gauge(f, v, glyph);
+            gauge(f, st, i, v, glyph);
             f.gap(2.0);
             f.line(&value, 11.0, 600, c.text);
             if i == Island::Gpu && st.cfg.bar.gpu == GpuShows::Both {
@@ -742,13 +768,18 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
             let icon = if edge.vertical() { r.center(icon, icon).offset(edge.inward() * shift, 0.0) } else { r.center(icon, icon).offset(0.0, -shift) };
+            let tile = on && st.cfg.bar.active_tile;
+            if tile {
+                ui.p.fill(button(r, 37.0, 38.0), 11.0, if alert { c.warn } else { c.accent }.alpha(0.34));
+            }
+            let icon = if tile { r.center(icon.w.min(28.0), icon.h.min(28.0)) } else { icon };
             let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
             let draw = match ui.st.icon(key) {
                 Some(b) => Drawn::Icon(b, 1.0),
                 None => Drawn::Letter(name),
             };
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
-            if !t.windows.is_empty() {
+            if !t.windows.is_empty() && !tile {
                 let w = if on {
                     16.0
                 } else if t.windows.len() > 1 {
@@ -1120,6 +1151,23 @@ pub fn code(ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn readings_differ_in_colour_until_they_are_nearly_full() {
+        use super::*;
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let all = [Island::Disk, Island::Memory, Island::Cpu, Island::Gpu];
+        for dark in [true, false] {
+            let c = Palette::new(dark, st.pal.accent, 0.6);
+            st.cfg.bar.reading_colors = false;
+            assert!(all.iter().all(|i| reading_color(&st, &c, *i, 0.5) == c.accent));
+            st.cfg.bar.reading_colors = true;
+            for (n, i) in all.iter().enumerate() {
+                assert!(all[..n].iter().all(|j| reading_color(&st, &c, *i, 0.5) != reading_color(&st, &c, *j, 0.5)));
+                assert!(reading_color(&st, &c, *i, 0.85) == c.warn && reading_color(&st, &c, *i, 0.95) == c.bad);
+            }
+        }
+    }
     #[test]
     fn show_desktop_is_a_button_without_a_panel() {
         use super::*;
