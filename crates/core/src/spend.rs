@@ -60,12 +60,17 @@ pub fn page(json: &str) -> Option<(Vec<Cost>, Option<String>)> {
     Some((out, v["next_page"].as_str().filter(|_| more).map(String::from)))
 }
 
+/// The sum of nothing is -0.0, which would be written with its sign.
+fn total<'a>(costs: impl Iterator<Item = &'a Cost>) -> f64 {
+    costs.fold(0.0, |sum, c| sum + c.usd)
+}
+
 impl Spend {
     pub fn day(&self, day: Date) -> f64 {
-        self.costs.iter().filter(|c| c.day == day).map(|c| c.usd).sum()
+        total(self.costs.iter().filter(|c| c.day == day))
     }
     pub fn month(&self, day: Date) -> f64 {
-        self.costs.iter().filter(|c| (c.day.y, c.day.m) == (day.y, day.m)).map(|c| c.usd).sum()
+        total(self.costs.iter().filter(|c| (c.day.y, c.day.m) == (day.y, day.m)))
     }
     /// What the whole month will cost, if it goes on like this.
     pub fn ahead(&self, day: Date) -> f64 {
@@ -152,6 +157,13 @@ mod tests {
         let m = s.models(day);
         assert_eq!(m.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["Opus 4.1", ""]);
         assert!(near(m[0].1, 4.2345));
+    }
+    #[test]
+    fn nothing_spent_has_no_sign() {
+        let (s, day) = (Spend::default(), Date::new(2026, 3, 10));
+        for v in [s.day(day), s.month(day), s.ahead(day), example().day(Date::new(2026, 3, 11))] {
+            assert!(!money(v).contains('-') && !short(v).contains('-'));
+        }
     }
     #[test]
     fn the_next_page_is_asked_for() {
