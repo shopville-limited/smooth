@@ -25,6 +25,7 @@ pub fn read() -> Vec<Cell> {
     logitech(&hid, &mut out);
     razer(&hid, &mut out);
     hyperx(&hid, &mut out);
+    hyperx_mice(&hid, &mut out);
     steelseries(&hid, &mut out);
     generic(&hid, &mut out);
     xbox(&mut out);
@@ -313,6 +314,18 @@ fn razer_cmd(dev: &Dev, tid: u8, class: u8, id: u8) -> Razer {
         Razer::Heard
     } else {
         Razer::Silent
+    }
+}
+
+/// The Pulsefire Saga Pro and Haste 2, through their receivers.
+fn hyperx_mice(hid: &[Coll], out: &mut Vec<Cell>) {
+    for c in hid.iter().filter(|c| c.vid == 0x03F0 && matches!(c.pid, 0x06BF | 0x0F98) && c.page >= 0xFF00 && c.input == 64 && c.output == 64) {
+        let Some(dev) = Dev::open(&c.path, true) else { continue };
+        let Some(answer) = hyperx_ask(&dev, c, &[0x50, 0x02], 300, |r| cells::hyperx_mouse(r).is_some()) else { continue };
+        if let Some((percent, charging)) = cells::hyperx_mouse(&answer) {
+            let name = if c.product.is_empty() { "HyperX Pulsefire".into() } else { c.product.clone() };
+            push(out, format!("hyperx:{:04x}:{:04x}", c.vid, c.pid), name, Kind::Mouse, percent, charging, false);
+        }
     }
 }
 

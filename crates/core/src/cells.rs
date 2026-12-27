@@ -124,6 +124,13 @@ pub fn hyperx_cloud2(report: &[u8], cmd: u8) -> Option<&[u8]> {
     (report.len() >= 8 && report[0] == 0x06 && report[1] == 0xFF && report[2] == 0xBB && report[3] == cmd).then_some(report)
 }
 
+/// The answer of a HyperX Pulsefire mouse: what is left, and whether it is on the cable.
+pub fn hyperx_mouse(report: &[u8]) -> Option<(u8, bool)> {
+    let (0x51, 0x02, level, cable) = (*report.first()?, *report.get(1)?, *report.get(2)?, *report.get(3)?) else { return None };
+    let charging = matches!(cable, 1 | 2);
+    generic_level(level, charging).map(|l| (l, charging))
+}
+
 pub fn hyperx_alpha(report: &[u8], cmd: u8) -> Option<&[u8]> {
     (report.len() >= 4 && report[0] == 0x21 && report[2] == cmd).then_some(report)
 }
@@ -197,6 +204,17 @@ pub fn merge(mut cells: Vec<Cell>) -> Vec<Cell> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pulsefire_mouse_tells_its_level() {
+        assert_eq!(hyperx_mouse(&[0x51, 0x02, 45, 0, 0xFF]), Some((45, false)));
+        assert_eq!(hyperx_mouse(&[0x51, 0x02, 80, 1, 0]), Some((80, true)));
+        // Asleep, out of range, about something else, cut short.
+        assert_eq!(hyperx_mouse(&[0x51, 0x02, 0, 0, 0]), None);
+        assert_eq!(hyperx_mouse(&[0x51, 0x02, 200, 0, 0]), None);
+        assert_eq!(hyperx_mouse(&[0x51, 0x03, 45, 0, 0]), None);
+        assert_eq!(hyperx_mouse(&[0x51, 0x02]), None);
+    }
 
     #[test]
     fn a_headset_that_is_off_has_no_level() {
