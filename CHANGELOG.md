@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.115
+
+### Fixed
+
+- *Alt+Tab* did nothing while an app from the Store, such as the Media Player, was in full screen. Windows lets no other program
+  switch away from those, so there its own switcher opens now.
+
 ## 0.6.114
 
 ### New

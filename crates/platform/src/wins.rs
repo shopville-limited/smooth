@@ -427,6 +427,12 @@ pub fn fullscreen(h: isize) -> Option<isize> {
         if overlay_style(ex) {
             return None;
         }
+        covered(w, &class(w)).filter(|_| !under_desktop(h))
+    }
+}
+/// The monitor whose whole area a window takes up.
+fn covered(w: HWND, class: &str) -> Option<isize> {
+    unsafe {
         let mut r = RECT::default();
         GetWindowRect(w, &mut r).ok()?;
         let m = MonitorFromWindow(w, MONITOR_DEFAULTTONULL);
@@ -435,8 +441,15 @@ pub fn fullscreen(h: isize) -> Option<isize> {
             return None;
         }
         let style = WINDOW_STYLE(GetWindowLongW(w, GWL_STYLE) as u32);
-        is_fullscreen_window(&class(w), style, IsZoomed(w).as_bool(), r, i.rcMonitor).then_some(m.0 as isize).filter(|_| !under_desktop(h))
+        is_fullscreen_window(class, style, IsZoomed(w).as_bool(), r, i.rcMonitor).then_some(m.0 as isize)
     }
+}
+/// Is an app from the Store in front in full screen, such as the Media Player? Windows lets no other program switch
+/// away from one. Asked by the keyboard hook, so it has to be quick.
+pub fn store_full_screen() -> bool {
+    let w = unsafe { GetForegroundWindow() };
+    let class = class(w);
+    class == "ApplicationFrameWindow" && covered(w, &class).is_some()
 }
 /// Does what is visible of a window reach into this part of a monitor (`left, top, right, bottom`)?
 pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> bool {
@@ -710,6 +723,7 @@ mod tests {
         let screen = RECT { left: 0, top: 0, right: 2560, bottom: 1600 };
         let over = RECT { left: -7, top: -7, right: 2567, bottom: 1607 };
         assert!(is_fullscreen_window("Chrome_WidgetWin_1", WS_POPUP, false, screen, screen));
+        assert!(is_fullscreen_window("ApplicationFrameWindow", WINDOW_STYLE(0x940B_0000), false, screen, screen), "the Media Player");
         assert!(is_fullscreen_window("UnityWndClass", WINDOW_STYLE(0), false, screen, screen));
         assert!(is_fullscreen_window("Chrome_WidgetWin_1", WS_MAXIMIZE | WS_SYSMENU, true, screen, screen), "a video in a browser that was maximised");
         assert!(!is_fullscreen_window("Chrome_WidgetWin_1", WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZE, true, over, screen));

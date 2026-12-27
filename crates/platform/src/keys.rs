@@ -91,6 +91,8 @@ struct Machine {
     /// Both are down, and letting one go changes the language.
     pair: bool,
     alt_kept: bool,
+    /// Alt+Tab was left to Windows, for as long as this Alt is held.
+    tab_native: bool,
     /// Windows does not know that Win is down, see `On::deaf`.
     hidden: bool,
     down: [bool; 256],
@@ -113,6 +115,7 @@ impl Default for Machine {
             alt: false,
             shift: false,
             alt_kept: false,
+            tab_native: false,
             hidden: false,
             down: [false; 256],
             eaten: [false; 256],
@@ -130,6 +133,8 @@ struct On {
     win_only: bool,
     win: bool,
     alt_tab: bool,
+    /// The window in front lets nobody but Windows switch away from it.
+    locked: bool,
     volume: bool,
     clips: bool,
     notes: bool,
@@ -275,6 +280,9 @@ impl Machine {
                         (out.mask, out.key) = (true, Some(Key::LayoutNext));
                     }
                 }
+                if !down || !self.alt {
+                    self.tab_native = false;
+                }
                 self.alt = down;
                 if self.win {
                     self.used = true;
@@ -306,7 +314,11 @@ impl Machine {
                 return Verdict { swallow: true, mask: false, key: (down && !(was && k == Key::Mute)).then_some(k) };
             }
         }
-        if v == VK_TAB && self.alt && !self.win && on.alt_tab {
+        if v == VK_TAB && down && self.alt && on.locked && !on.switching {
+            // Until Alt is let go: from now on it is the switcher of Windows that is in front.
+            self.tab_native = true;
+        }
+        if v == VK_TAB && self.alt && !self.win && on.alt_tab && !self.tab_native {
             self.alt_kept = true;
             return Verdict { swallow: true, mask: false, key: down.then_some(Key::Switch(self.shift)) };
         }
@@ -401,16 +413,19 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             if k.dwExtraInfo != OURS {
                 let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
                 let injected = k.flags.contains(LLKHF_INJECTED);
+                let alt_tab = ALT_TAB.load(Relaxed);
+                let switching = SWITCHING.load(Relaxed);
                 let on = On {
                     win_only: WIN_ONLY.load(Relaxed),
                     win: WIN.load(Relaxed),
-                    alt_tab: ALT_TAB.load(Relaxed),
+                    alt_tab,
+                    locked: down && alt_tab && !switching && VIRTUAL_KEY(k.vkCode as u16) == VK_TAB && crate::wins::store_full_screen(),
                     volume: VOLUME.load(Relaxed),
                     clips: CLIPS.load(Relaxed),
                     notes: NOTES.load(Relaxed),
                     layout: LAYOUT.load(Relaxed),
                     alt_shift: ALT_SHIFT.load(Relaxed),
-                    switching: SWITCHING.load(Relaxed),
+                    switching,
                     // Tried out before it matters: once Windows has seen Win it is too late.
                     deaf: down && matches!(VIRTUAL_KEY(k.vkCode as u16), VK_LWIN | VK_RWIN) && !mask_key(),
                 };
@@ -499,7 +514,7 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, layout: true, alt_shift: true, switching: false, deaf: false };
+    const ALL: On = On { win_only: false, win: true, alt_tab: true, locked: false, volume: true, clips: true, notes: true, layout: true, alt_shift: true, switching: false, deaf: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
     }
@@ -522,7 +537,7 @@ mod tests {
     }
     #[test]
     fn game_mode_keeps_win_combinations_native() {
-        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, layout: false, alt_shift: false, switching: false, deaf: false };
+        let on = On { win_only: true, win: false, alt_tab: false, locked: false, volume: false, clips: false, notes: false, layout: false, alt_shift: false, switching: false, deaf: false };
         for win in [LWIN, VK_RWIN.0] {
             let press = [(win, true), (win, false)];
             assert_eq!(run(&mut Machine::default(), &on, &press)[1], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
@@ -571,7 +586,7 @@ mod tests {
     #[test]
     fn game_switcher_works_with_or_without_start() {
         for win_only in [false, true] {
-            let on = On { win_only, win: false, alt_tab: true, volume: false, clips: false, notes: false, layout: false, alt_shift: false, switching: false, deaf: false };
+            let on = On { win_only, win: false, alt_tab: true, locked: false, volume: false, clips: false, notes: false, layout: false, alt_shift: false, switching: false, deaf: false };
             let mut m = Machine::default();
             let start = run(&mut m, &on, &[(ALT, true), (TAB, true)]);
             assert_eq!(start[1], Verdict { swallow: true, mask: false, key: Some(Key::Switch(false)) });
@@ -699,6 +714,20 @@ mod tests {
         let v = run(&mut m, &on, &[(TAB, false), (0x31, true), (ALT, false)]);
         assert_eq!(v[1], Verdict { swallow: true, mask: false, key: Some(Key::SwitchKey(0x31)) });
         assert_eq!(v[2], Verdict { swallow: false, mask: true, key: Some(Key::SwitchDone) });
+    }
+    #[test]
+    fn alt_tab_stays_with_windows_over_a_full_screen_store_app() {
+        let mut m = Machine::default();
+        let locked = On { locked: true, ..ALL };
+        assert!(run(&mut m, &locked, &[(ALT, true), (TAB, true)]).iter().all(|v| *v == Verdict::default()));
+        // The switcher of Windows is in front now, and the next Tab still belongs to it.
+        let v = run(&mut m, &ALL, &[(TAB, false), (ALT, true), (TAB, true), (TAB, false), (VK_LSHIFT.0, true), (TAB, true), (TAB, false), (VK_LSHIFT.0, false), (ALT, false)]);
+        assert!(v.iter().all(|v| *v == Verdict::default()));
+        // Alt was let go, so it is decided anew.
+        assert_eq!(run(&mut m, &ALL, &[(ALT, true), (TAB, true)])[1], Verdict { swallow: true, mask: false, key: Some(Key::Switch(false)) });
+        // Ours is open already: it goes on, whatever is in front.
+        let v = run(&mut m, &On { switching: true, ..locked }, &[(TAB, false), (TAB, true), (TAB, false), (ALT, false)]);
+        assert_eq!((v[1].key, v[3].key), (Some(Key::Switch(false)), Some(Key::SwitchDone)));
     }
     #[test]
     fn releases_follow_their_presses() {
