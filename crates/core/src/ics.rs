@@ -302,11 +302,11 @@ fn repeat(rule: &str, start: i64, lo: i64, hi: i64, to_local: &dyn Fn(i64) -> i6
         v
     };
     let (places, mut dates, mut months) = (numbers("BYSETPOS"), numbers("BYMONTHDAY"), numbers("BYMONTH"));
-    if by.is_empty() && dates.is_empty() {
+    let freq = get("FREQ").unwrap_or("");
+    if matches!(freq, "MONTHLY" | "YEARLY") && by.is_empty() && dates.is_empty() {
         dates.push(d0.d as i64);
     }
     months.retain(|m| (1..=12).contains(m));
-    let freq = get("FREQ").unwrap_or("");
     // Go straight to the first days that matter, unless those before have to be counted.
     let every = match freq {
         "DAILY" => step,
@@ -314,6 +314,8 @@ fn repeat(rule: &str, start: i64, lo: i64, hi: i64, to_local: &dyn Fn(i64) -> i6
         _ => 0,
     };
     let skipped = if every > 0 && left == i64::MAX { ((lo.saturating_sub(start) / DAY) / every - 1).max(0) } else { 0 };
+    // Month days count from either end: 1 is the first, -1 the last.
+    let on_date = |day: i64, len: i64| dates.is_empty() || dates.contains(&day) || dates.contains(&(day - len - 1));
     // The days of these months that fit, each once and in order, before COUNT and UNTIL are applied.
     let fitting = |months: &[Date]| -> Vec<Date> {
         let fits = |first: &Date, day: i64| {
@@ -321,7 +323,7 @@ fn repeat(rule: &str, start: i64, lo: i64, hi: i64, to_local: &dyn Fn(i64) -> i6
             let w = (first.weekday() + day as usize) % 7;
             let nth = day / 7 + 1;
             let from_end = -((len - 1 - day) / 7 + 1);
-            (by.is_empty() || by.iter().any(|&(n, weekday)| w == weekday && (n == 0 || n == nth || n == from_end))) && (dates.is_empty() || dates.contains(&(day + 1)) || dates.contains(&(day - len)))
+            (by.is_empty() || by.iter().any(|&(n, weekday)| w == weekday && (n == 0 || n == nth || n == from_end))) && on_date(day + 1, len)
         };
         let days: Vec<Date> = months.iter().flat_map(|first| (0..first.month_len() as i64).filter(|&day| fits(first, day)).map(|day| first.add(day))).collect();
         // "The second Tuesday" is `BYDAY=TU;BYSETPOS=2` in some programs, "the last working day" in all of them.
@@ -356,7 +358,7 @@ fn repeat(rule: &str, start: i64, lo: i64, hi: i64, to_local: &dyn Fn(i64) -> i6
             // A daily rule with weekdays keeps to them: "every weekday" is `FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR` in some programs.
             "DAILY" => {
                 let d = d0.add(k);
-                if by.is_empty() || by.iter().any(|b| b.1 == d.weekday()) {
+                if (by.is_empty() || by.iter().any(|b| b.1 == d.weekday())) && on_date(d.d as i64, d.month_len() as i64) {
                     emit(d)
                 } else {
                     d.days() * DAY < hi
@@ -526,6 +528,8 @@ mod tests {
             r.into_iter().map(|e| e.1.split(' ').next().unwrap().to_string()).collect::<Vec<_>>()
         };
         let year = |rule: &str, start: &str| days(rule, start, Date::new(2026, 1, 1), 365);
+        assert_eq!(year("FREQ=DAILY;BYMONTHDAY=31,-1;COUNT=3", "20260131T090000"), ["2026-01-31", "2026-02-28", "2026-03-31"]);
+        assert_eq!(year("FREQ=DAILY;BYMONTHDAY=1;BYDAY=SU;BYMONTH=2,4,11;COUNT=2", "20260201T090000"), ["2026-02-01", "2026-11-01"]);
         assert_eq!(year("FREQ=MONTHLY;BYMONTH=1,4,7,10;BYMONTHDAY=1", "20260101T090000"), ["2026-01-01", "2026-04-01", "2026-07-01", "2026-10-01"], "once a quarter");
         assert_eq!(year("FREQ=WEEKLY;BYDAY=MO;BYMONTH=11", "20261116T090000"), ["2026-11-16", "2026-11-23", "2026-11-30"]);
         assert_eq!(year("FREQ=DAILY;INTERVAL=10;BYMONTH=2,3;COUNT=4", "20260210T090000"), ["2026-02-10", "2026-02-20", "2026-03-02", "2026-03-12"]);
