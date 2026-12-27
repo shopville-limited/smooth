@@ -59,7 +59,8 @@ this pace. The numbers come from what other programs keep on your computer: [T3 
 permission, and a click opens that thread. Off until you switch it on under *Notifications*.
 
 **Quick settings** hold Wi-Fi, Bluetooth, sound output, a volume for every app, brightness (external monitors too), power
-mode, colour picker, night light, and the icons other programs keep in the notification area.
+mode, colour picker, night light, and the icons other programs keep in the notification area. The batteries of mice,
+keyboards, headphones and controllers are on the Power page, and can sit on the bar as their own island.
 
 **The language of the keyboard** stands next to them when there are several. A click offers the others.
 
@@ -199,7 +200,7 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
 - While a program that runs as administrator is in front, Windows keeps its keys from normal programs, so the Windows key and
   Alt+Tab behave as usual there.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:
-  battery, laptop brightness, joining a Wi-Fi network.
+  battery, the batteries of wireless devices, laptop brightness, joining a Wi-Fi network.
 - Not tried at all: touch screens, input method editors, games in exclusive full screen, ARM64.
 
 ## The code

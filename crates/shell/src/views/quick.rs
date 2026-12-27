@@ -60,7 +60,11 @@ fn height(st: &State, ctx: Ctx, q: Quick) -> f32 {
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
-        Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
+        Quick::Power => {
+            let battery = if st.battery.is_some() { 76.0 } else { 0.0 };
+            let mode = if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 };
+            PAD * 2.0 + 48.0 + battery + mode + 28.0 + st.plans.len() as f32 * 42.0 + 44.0 + cells_height(st)
+        }
     }
 }
 
@@ -68,9 +72,17 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     (W, height(st, ctx, q).min(ctx.work.h - 24.0))
 }
 
+fn cells_height(st: &State) -> f32 {
+    if st.cells.is_empty() {
+        0.0
+    } else {
+        8.0 + 28.0 + st.cells.len() as f32 * 48.0
+    }
+}
+
 /// When the shortcuts and tray cannot fit, scroll them together with the mixer.
 fn scroll_page(st: &State, ctx: Ctx, q: Quick) -> bool {
-    st.cfg.bar.edge.vertical() && matches!(q, Quick::Main | Quick::Power) && height(st, ctx, q) > ctx.work.h - 24.0
+    (q == Quick::Power || q == Quick::Main && st.cfg.bar.edge.vertical()) && height(st, ctx, q) > ctx.work.h - 24.0
 }
 fn mixer_extra(st: &State) -> f32 {
     if st.mixer {
@@ -373,6 +385,14 @@ fn power(ui: &mut Ui, mut a: Rect) {
     }
     a.cut_top(8.0);
     ui.button(a.cut_top(36.0), None, tr("Power settings"), Kind::Normal, Act::Url("ms-settings:powersleep".into()));
+    if st.cells.is_empty() {
+        return;
+    }
+    a.cut_top(8.0);
+    ui.text(tr("Batteries"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+    for cell in &st.cells {
+        super::widgets::cell_row(ui, cell, a.cut_top(48.0).inset(4.0, 2.0));
+    }
 }
 
 fn choice(ui: &mut Ui, r: Rect, label: &str, on: bool, act: Act) {
@@ -438,7 +458,8 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let mut r = a.cut_top(48.0).inset(12.0, 2.0);
                 ui.p.icon(g::BLUETOOTH, r.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
                 r.cut_left(12.0);
-                if let Some(b) = d.battery {
+                let battery = d.battery.or_else(|| st.cells.iter().find(|c| c.name.eq_ignore_ascii_case(&d.name)).map(|c| c.percent));
+                if let Some(b) = battery {
                     ui.right(&smooth_core::i18n::percent(b), r.cut_right(44.0), 12.5, 600, c.dim);
                 }
                 ui.text(&d.name, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);

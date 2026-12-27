@@ -70,6 +70,7 @@ pub enum Tick {
     Calendars,
     Github,
     Limits,
+    Cells,
     Agents,
     /// Is there a new version?
     Update,
@@ -130,6 +131,7 @@ pub struct Services {
     pub notes: Option<Sender<notify::Cmd>>,
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
+    pub cells: Sender<()>,
     pub stats: Sender<StatsAsk>,
     pub clips: Sender<()>,
     pub loader: Loader,
@@ -272,6 +274,7 @@ impl App {
             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
+            cells: os::cells::start(link.post(Msg::Cells)),
             stats: jobs::stats(&link),
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
@@ -512,6 +515,14 @@ impl App {
         } else if !stats {
             self.cancel(Tick::Stats);
         }
+        let cells = widget == Some(Island::Batteries)
+            || matches!(self.shown.panel.as_ref().map(|p| &p.what), Some(What::Quick(Quick::Power | Quick::Bluetooth)))
+            || bar && self.st.cfg.bar.order.contains(&Island::Batteries);
+        if cells && !self.waiting(Tick::Cells) {
+            self.after(Tick::Cells, 0);
+        } else if !cells {
+            self.cancel(Tick::Cells);
+        }
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
@@ -683,6 +694,10 @@ impl App {
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
                 self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
+            }
+            Tick::Cells => {
+                let _ = self.to.cells.send(());
+                self.after(Tick::Cells, 30_000);
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
@@ -996,6 +1011,12 @@ impl App {
                 if (st.mode, &st.plans) != (mode, &plans) {
                     (st.mode, st.plans) = (mode, plans);
                     self.dirty |= topic::POWER;
+                }
+            }
+            Msg::Cells(v) => {
+                if st.cells != v {
+                    st.cells = v;
+                    self.dirty |= topic::CELLS | topic::POWER | topic::NET;
                 }
             }
             Msg::InUse(v) => {
@@ -1757,16 +1778,21 @@ impl App {
                     Quick::Wifi | Quick::Bluetooth => {
                         self.forget_password();
                         self.after(Tick::Rescan, 0);
+                        if *q == Quick::Bluetooth {
+                            self.after(Tick::Cells, 0);
+                        }
                     }
                     Quick::Main => {
                         let _ = self.to.net.send(net::Cmd::Refresh);
                     }
+                    Quick::Power => self.after(Tick::Cells, 0),
                     _ => {}
                 }
             }
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
+            What::Widget(Island::Batteries) => self.after(Tick::Cells, 0),
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();

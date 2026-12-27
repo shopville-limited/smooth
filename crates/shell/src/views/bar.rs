@@ -149,6 +149,7 @@ fn detail(st: &State, i: Island) -> String {
         }
         Island::Github => format!("{} {}", st.github.iter().find(|d| d.0 == Date::of(st.now)).map_or(0, |d| d.2), tr("today")),
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Batteries => st.cells.iter().map(|c| format!("{} {}", c.name, smooth_core::i18n::percent(c.percent))).collect::<Vec<_>>().join(", "),
         _ => String::new(),
     }
 }
@@ -190,6 +191,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
+        Island::Batteries => w("Batteries"),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
@@ -256,6 +258,15 @@ fn gauge(f: &mut Flow, st: &State, i: Island, v: f32, glyph: char) {
     f.add(24.0, |ui, r| {
         ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, col, c.track);
         ui.p.icon(glyph, r, 10.0, if st.cfg.bar.reading_colors { col } else { c.dim });
+    });
+}
+
+/// What is left in a wireless device, around a picture of what it is.
+fn cell_ring(f: &mut Flow, cell: &smooth_core::cells::Cell) {
+    let c = f.c;
+    f.add(24.0, |ui, r| {
+        ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, cell.percent as f32 / 100.0, if super::widgets::cell_low(cell) { c.bad } else { c.good }, c.track);
+        ui.p.icon(if cell.charging { g::BOLT } else { super::widgets::kind_glyph(cell.kind) }, r, 10.0, c.dim);
     });
 }
 
@@ -572,6 +583,18 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(if glyph == '↓' { 8.0 } else { 0.0 });
             }
         }
+        Island::Batteries => {
+            if st.cells.is_empty() {
+                f.icon(g::BATTERY[6], 16.0, c.dim);
+            } else {
+                for (n, cell) in st.cells.iter().take(4).enumerate() {
+                    f.gap(if n > 0 { 12.0 } else { 0.0 });
+                    cell_ring(f, cell);
+                    f.gap(6.0);
+                    f.text(&super::widgets::cell_text(cell), 13.0, 600, c.text);
+                }
+            }
+        }
         Island::Ai => {
             let mut any = false;
             let cfg = &st.cfg.ai;
@@ -663,6 +686,17 @@ fn column_widget(f: &mut Flow, st: &State, i: Island) {
             f.line(&value, 11.0, 600, c.text);
             if i == Island::Gpu && st.cfg.bar.gpu == GpuShows::Both {
                 f.line(&amount(s.vram_used), 10.0, 400, c.dim);
+            }
+        }
+        Island::Batteries => {
+            if st.cells.is_empty() {
+                f.icon(g::BATTERY[6], 18.0, c.dim);
+            }
+            for (n, cell) in st.cells.iter().take(4).enumerate() {
+                f.gap(if n > 0 { 8.0 } else { 0.0 });
+                cell_ring(f, cell);
+                f.gap(2.0);
+                f.line(&super::widgets::cell_text(cell), 11.0, 600, c.text);
             }
         }
         Island::Network => {
