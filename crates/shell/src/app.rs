@@ -1345,6 +1345,7 @@ impl App {
                 // Nothing to show, so nobody should have to do without the real one.
                 keys::stop();
                 tray::stop();
+                notify::restore_banners();
                 taskbar::give_back(Duration::ZERO);
             }
         }
@@ -1403,6 +1404,22 @@ impl App {
             self.st.tray.clear();
         }
         self.reserve();
+        self.sync_banners();
+    }
+    /// Whether the pill tells instead of Windows, not along with it.
+    fn tells_alone(&self) -> bool {
+        let a = &self.st.cfg.alerts;
+        !self.run.trial && a.hide_banners && a.in_pill && self.to.notes.is_some() && !self.st.notes_denied
+    }
+    fn sync_banners(&self) {
+        if self.run.trial {
+            return;
+        }
+        if self.tells_alone() {
+            notify::suppress_banners();
+        } else {
+            notify::restore_banners();
+        }
     }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
@@ -1887,9 +1904,17 @@ impl App {
             return;
         }
         match e {
-            notify::Event::Denied => self.st.notes_denied = true,
+            notify::Event::Denied => {
+                if !self.st.notes_denied {
+                    self.st.notes_denied = true;
+                    self.sync_banners();
+                }
+            }
             notify::Event::All(v, new) => {
-                self.st.notes_denied = false;
+                if self.st.notes_denied {
+                    self.st.notes_denied = false;
+                    self.sync_banners();
+                }
                 self.st.notes = v;
                 // Pictures of people go when their messages do.
                 let notes = &self.st.notes;
@@ -1919,6 +1944,9 @@ impl App {
         if self.st.cfg.alerts.agents != Agents::Off && self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) {
             return;
         }
+        if self.tells_alone() && !n.silent && !self.quiet() && !self.game {
+            notify::sound();
+        }
         let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
         if self.st.cfg.alerts.codes {
             if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
@@ -1936,7 +1964,7 @@ impl App {
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
-        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
+        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None, silent: true };
         self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
@@ -2022,7 +2050,7 @@ impl App {
                 let id = self.st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&exe)).map_or(exe, |a| a.id.clone());
                 if !self.st.cfg.alerts.muted.contains(&id) {
                     let app = self.st.app_name(&id);
-                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None });
+                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None, silent: true });
                 }
             }
         }
@@ -2227,6 +2255,9 @@ impl App {
             self.st.notes.clear();
             self.st.notes_denied = false;
         }
+        if was.alerts.in_pill != now.alerts.in_pill || was.alerts.hide_banners != now.alerts.hide_banners || was.reads_notifications() != now.reads_notifications() {
+            self.sync_banners();
+        }
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);
         }
@@ -2292,6 +2323,7 @@ impl App {
         tray::stop();
         self.screens.clear();
         if !self.run.trial {
+            notify::restore_banners();
             taskbar::give_back(Duration::from_secs(2));
         }
     }

@@ -3,6 +3,17 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.111
+
+### New
+
+- *Settings → Notifications → Hide the banners of Windows*: a notification is shown in the pill only, not by Windows as well. It
+  switches on *Do not disturb* in Windows, and off again when Smooth ends. Smooth makes the sound instead.
+
+### Fixed
+
+- Calendar events that repeat daily, but only on some days of the month, are on the right days.
+
 ## 0.6.110
 
 ### New

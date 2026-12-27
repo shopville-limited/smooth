@@ -2,7 +2,7 @@
 use crate::sqlite::Db;
 use crate::Post;
 use smooth_core::looks::Looks;
-use smooth_core::toast::{face, lines, link, Face};
+use smooth_core::toast::{face, lines, link, silent, Face};
 use std::collections::HashSet;
 use std::ffi::CStr;
 use std::fs::File;
@@ -25,6 +25,8 @@ pub struct Note {
     pub face: Option<Face>,
     /// Where a click leads, when the notification says so itself.
     pub link: Option<String>,
+    /// Comes without a sound.
+    pub silent: bool,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -38,6 +40,133 @@ pub enum Cmd {
     Look,
     Remove(u32),
     Clear,
+}
+
+/// File holding the Windows Do Not Disturb profile from before Smooth suppressed native banners.
+fn banners_note() -> PathBuf {
+    crate::util::data_dir().join("banners.txt")
+}
+
+/// Windows Shell's internal Quiet Hours / Do Not Disturb COM object.
+/// With `PriorityOnly` it shows no banners but those the user lets through, such as calls, while
+/// Windows continues writing notifications to `wpndatabase.db` and `UserNotificationListener`.
+const CLSID_QUIET_HOURS_SETTINGS: GUID = GUID::from_u128(0xF53321FA_34F8_4B7F_B9A3_361877CB94CF);
+const IID_QUIET_HOURS_SETTINGS: GUID = GUID::from_u128(0x6BFF4732_81EC_4FFB_AE67_B6C1BC29631F);
+const PROFILE_UNRESTRICTED: &str = "Microsoft.QuietHoursProfile.Unrestricted";
+const PROFILE_PRIORITY_ONLY: &str = "Microsoft.QuietHoursProfile.PriorityOnly";
+
+#[repr(C)]
+struct QuietHoursVtbl {
+    query_interface: usize,
+    add_ref: usize,
+    release: unsafe extern "system" fn(this: *mut QuietHoursSettings) -> u32,
+    get_user_selected_profile: unsafe extern "system" fn(this: *mut QuietHoursSettings, profile: *mut PWSTR) -> HRESULT,
+    put_user_selected_profile: unsafe extern "system" fn(this: *mut QuietHoursSettings, profile: PCWSTR) -> HRESULT,
+}
+
+#[repr(C)]
+struct QuietHoursSettings {
+    vtbl: *const QuietHoursVtbl,
+}
+
+struct ComGuard(bool);
+impl ComGuard {
+    fn enter() -> Self {
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        Self(hr.is_ok())
+    }
+}
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { windows::Win32::System::Com::CoUninitialize() };
+        }
+    }
+}
+
+fn with_quiet_hours<T>(f: impl FnOnce(*mut QuietHoursSettings, &QuietHoursVtbl) -> Option<T>) -> Option<T> {
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_LOCAL_SERVER};
+    let _com = ComGuard::enter();
+    unsafe {
+        let unk: IUnknown = CoCreateInstance(&CLSID_QUIET_HOURS_SETTINGS, None, CLSCTX_LOCAL_SERVER).ok()?;
+        let mut raw: *mut std::ffi::c_void = std::ptr::null_mut();
+        unk.query(&IID_QUIET_HOURS_SETTINGS, &mut raw).ok().ok()?;
+        let obj = raw.cast::<QuietHoursSettings>();
+        if obj.is_null() {
+            return None;
+        }
+        let vtbl = &*(*obj).vtbl;
+        let res = f(obj, vtbl);
+        (vtbl.release)(obj);
+        res
+    }
+}
+
+fn query_quiet_profile() -> Option<String> {
+    with_quiet_hours(|obj, vtbl| unsafe {
+        let mut ptr = PWSTR::null();
+        (vtbl.get_user_selected_profile)(obj, &mut ptr).ok().ok()?;
+        if ptr.is_null() {
+            return None;
+        }
+        let s = ptr.to_string().ok();
+        windows::Win32::System::Com::CoTaskMemFree(Some(ptr.0.cast()));
+        s
+    })
+}
+
+fn set_quiet_profile(profile: &str) -> bool {
+    with_quiet_hours(|obj, vtbl| unsafe {
+        let wide = HSTRING::from(profile);
+        (vtbl.put_user_selected_profile)(obj, PCWSTR(wide.as_ptr())).ok().ok()
+    })
+    .is_some()
+}
+
+/// Only what we switched on is switched off again. Whoever chose something else since then keeps it.
+fn still_ours(now: &str) -> bool {
+    now.eq_ignore_ascii_case(PROFILE_PRIORITY_ONLY)
+}
+
+/// The sound Windows would have made, had it shown the banner.
+pub fn sound() {
+    use windows::Win32::Media::Audio::*;
+    let _ = unsafe { PlaySoundW(w!("Notification.Default"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM) };
+}
+
+/// Suppress Windows 11 native toast banners by switching on its Do Not Disturb.
+/// Leaves a note on disk first so exit, crash, or `--restore` puts it back.
+/// If the user already has it on, in any form, nothing is recorded or changed.
+pub fn suppress_banners() {
+    let note = banners_note();
+    if note.exists() {
+        return;
+    }
+    let Some(prev) = query_quiet_profile() else { return };
+    if !prev.eq_ignore_ascii_case(PROFILE_UNRESTRICTED) {
+        return;
+    }
+    if smooth_core::store::write_atomic(&note, prev.as_bytes()).is_err() {
+        return;
+    }
+    if !set_quiet_profile(PROFILE_PRIORITY_ONLY) {
+        let _ = std::fs::remove_file(note);
+    }
+}
+
+/// Take back what `suppress_banners` did.
+/// Safe to call at any time and from any process (including the guard).
+pub fn restore_banners() {
+    let note = banners_note();
+    if !note.exists() {
+        return;
+    }
+    // Windows may not answer now. The note stays, and the next start tries again.
+    let Some(now) = query_quiet_profile() else { return };
+    if !still_ours(&now) || set_quiet_profile(PROFILE_UNRESTRICTED) {
+        let _ = std::fs::remove_file(note);
+    }
 }
 
 /// The list that Windows itself keeps.
@@ -78,6 +207,7 @@ fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
             at: at.parse::<i64>().unwrap_or(0) / 10_000_000 - 11_644_473_600,
             face: face(&xml),
             link: link(&xml),
+            silent: silent(&xml),
         });
     }
     Some(out)
@@ -105,6 +235,7 @@ fn ask(n: &UserNotification) -> Result<Note> {
         at: n.CreationTime()?.UniversalTime / 10_000_000 - 11_644_473_600,
         face: None,
         link: None,
+        silent: false,
     })
 }
 
@@ -241,5 +372,18 @@ mod tests {
         assert!(gone.contains(&7), "held back while Windows still lists it");
         still_gone(&mut gone, &[8], false);
         assert!(gone.is_empty(), "forgotten once Windows drops it");
+    }
+
+    #[test]
+    fn a_choice_made_in_the_meantime_stays() {
+        assert!(still_ours(PROFILE_PRIORITY_ONLY));
+        assert!(!still_ours(PROFILE_UNRESTRICTED));
+        assert!(!still_ours("Microsoft.QuietHoursProfile.AlarmsOnly"));
+    }
+
+    #[test]
+    fn queries_windows_quiet_profile() {
+        let p = query_quiet_profile();
+        assert!(p.as_deref().is_some_and(|s| s.starts_with("Microsoft.QuietHoursProfile.")), "unexpected quiet profile: {p:?}");
     }
 }

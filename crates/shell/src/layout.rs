@@ -323,7 +323,7 @@ mod tests {
         use std::time::{Duration, Instant};
         let sh = shared();
         let (mut ctx, mut st) = screen(640.0, 960.0);
-        let note = smooth_platform::notify::Note { id: 1, title: "Test".into(), app: "Mail".into(), body: "A long message. ".repeat(80), aumid: String::new(), at: 0, face: None, link: None };
+        let note = smooth_platform::notify::Note { id: 1, title: "Test".into(), app: "Mail".into(), body: "Long words. ".repeat(100), aumid: String::new(), at: 0, face: None, link: None, silent: false };
         st.toast = Some(Toast { note, until: Instant::now() + Duration::from_secs(60), to: To::Sender });
         for edge in [Edge::Left, Edge::Right] {
             st.cfg.bar.edge = edge;

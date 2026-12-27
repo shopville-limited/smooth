@@ -61,6 +61,12 @@ pub fn face(xml: &str) -> Option<Face> {
     None
 }
 
+/// Whether its sender wants no sound with it.
+pub fn silent(xml: &str) -> bool {
+    let tag = xml.find("<audio").and_then(|i| xml[i + 6..].get(..end_of_tag(&xml[i + 6..])?));
+    tag.and_then(|t| attr(t, "silent")).is_some_and(|v| v.eq_ignore_ascii_case("true"))
+}
+
 /// Where a click on it leads, if that is an address anybody can open. Everything else in `launch` is
 /// for the program that sent it.
 pub fn link(xml: &str) -> Option<String> {
@@ -146,6 +152,14 @@ fn decode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sender_can_ask_for_no_sound() {
+        assert!(silent(r#"<toast><audio silent="true"/></toast>"#));
+        assert!(!silent(r#"<toast><audio src="ms-winsoundevent:Notification.IM" silent="false"/></toast>"#));
+        assert!(!silent(r#"<toast><visual><binding><text>silent="true"</text></binding></visual></toast>"#));
+        assert!(!silent("<toast><audio"));
+    }
     #[test]
     fn reads_the_words() {
         let xml = &r#"<toast launch="a>b"><visual><binding template="ToastGeneric"><text hint-maxLines="1"> Ola &amp; Jan </text><text/><text></text>
