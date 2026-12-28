@@ -35,6 +35,12 @@ impl<M: PartialEq> Looks<M> {
     pub fn again(&mut self) {
         self.more = self.more.max(1);
     }
+    /// The look itself may have moved the mark; take the new one as settled without scheduling more looks.
+    pub fn settle(&mut self, mark: Option<M>) {
+        self.mark = mark;
+        self.more = 0;
+        self.skipped = 0;
+    }
 }
 
 #[cfg(test)]
@@ -68,5 +74,16 @@ mod tests {
             assert!(l.due(Some(1)));
         }
         assert!(!l.due(Some(1)));
+    }
+    #[test]
+    fn a_look_that_moves_its_own_mark_does_not_loop() {
+        let mut l = Looks::default();
+        assert!(l.due(Some(1)));
+        // The look itself changed the mark from 1 to 2.
+        l.settle(Some(2));
+        assert_eq!(turns(&mut l, Some(2), ANYWAY as usize), 0, "self-induced change does not re-trigger");
+        assert!(l.due(Some(2)), "periodic sanity check still runs after ANYWAY skipped turns");
+        l.settle(Some(3));
+        assert!(l.due(Some(4)), "an external change still triggers immediately");
     }
 }

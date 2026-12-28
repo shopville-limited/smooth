@@ -67,6 +67,24 @@ unsafe fn text(st: *mut c_void, i: c_int) -> String {
 }
 
 #[cfg(test)]
+#[link(name = "winsqlite3", kind = "raw-dylib")]
+extern "system" {
+    fn sqlite3_exec(db: *mut c_void, sql: *const c_char, cb: *const c_void, arg: *mut c_void, err: *mut *mut c_char) -> c_int;
+}
+
+#[cfg(test)]
+impl Db {
+    /// An in-memory database populated with `sql`, for tests.
+    pub(crate) fn memory(sql: &CStr) -> Db {
+        const READWRITE_CREATE: c_int = 6;
+        let mut db = Db(null_mut());
+        assert_eq!(unsafe { sqlite3_open_v2(c":memory:".as_ptr(), &mut db.0, READWRITE_CREATE, null()) }, 0);
+        assert_eq!(unsafe { sqlite3_exec(db.0, sql.as_ptr(), null(), null_mut(), null_mut()) }, 0);
+        db
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]

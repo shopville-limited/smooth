@@ -225,11 +225,11 @@ database of 1.2 GB), because T3 Code replaces the file when it tidies up, and on
 titles and states, never for messages. `core/agents.rs` decides what they mean, by the rules T3 Code applies itself. A database this does not
 understand is the same as none.
 
-Windows gives other programs the words of a notification but not its picture. That is in the original text, which Windows keeps in
-`wpndatabase.db`; it is opened read-only, with the SQLite that comes with Windows, and only when there is a new notification. That there is one shows in the size and
-the time of that file and its write-ahead log: asking Windows for the list takes several calls into another process for every notification in it, which with
-50 of them was all the work an idle Smooth did (`core/looks.rs`). If reading ever stops working, the icon of the app
-is shown instead.
+Windows gives other programs the words of a notification but not its picture, and asking Windows for the list makes `WpnUserService` rewrite
+`wpndatabase.db` on every call. Smooth therefore watches the size and time of `wpndatabase.db` and its write-ahead log (`core/looks.rs`), and
+reads active toast notifications straight from `wpndatabase.db` read-only with the SQLite that comes with Windows. The WinRT listener is kept
+for permission checks, removing or clearing notifications, and as a throttled fallback if the database cannot be read. If reading the database
+ever stops working, the icon of the app is shown instead.
 
 The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
 comes forward instead. A message never puts a window away, as a click on the icon does.
