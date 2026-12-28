@@ -379,6 +379,11 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                         p.inner(rect(a.x, a.y, a.w, h), |p| views::body(&mut Ui::new(p, &st, ctx), &what));
                         p.unclip();
                     }
+                    if let Some((a, h)) = out.day {
+                        p.clip(a);
+                        p.inner(rect(a.x, a.y, a.w, h), |p| views::day(&mut Ui::new(p, &st, ctx)));
+                        p.unclip();
+                    }
                 })?;
                 os::image::save_png(&dir.join(file("")), &Pixels { w, h, bgra })?;
                 for k in st.wanted.borrow_mut().drain() {
@@ -483,6 +488,11 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
                     p.fill(c, 0.8, st.pal.accent);
                 }
             });
+            p.unclip();
+        }
+        if let Some((r, h)) = out.day {
+            p.clip(r);
+            p.inner(rect(r.x, r.y, r.w, h), |p| views::day(&mut Ui::new(p, st, ctx)));
             p.unclip();
         }
     });

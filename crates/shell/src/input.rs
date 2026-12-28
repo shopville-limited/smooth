@@ -621,8 +621,8 @@ impl App {
             return;
         }
         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
-            let what = s.what.clone();
-            s.page.scroll(cx, &what, -delta as f32 / 120.0 * NOTCH)
+            let (what, at) = (s.what.clone(), s.local(x, y));
+            s.page.scroll(cx, &what, at, -delta as f32 / 120.0 * NOTCH)
         });
         self.hover = None;
         self.point(n, Some((x, y)));

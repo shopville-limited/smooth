@@ -11,6 +11,9 @@ use smooth_core::{rect, Rect};
 const W: f32 = 456.0;
 const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
+/// A row in the list of the day, and how many of them show at once.
+const EVENT: f32 = 40.0;
+const EVENTS: usize = 4;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
@@ -42,8 +45,13 @@ fn agenda_height(st: &State) -> f32 {
     if n == 0 {
         40.0
     } else {
-        n.min(4) as f32 * 40.0
+        n.min(EVENTS) as f32 * EVENT
     }
+}
+
+/// The same with every event in sight.
+fn day_height(st: &State) -> f32 {
+    st.agenda(st.day).len().max(1) as f32 * EVENT
 }
 
 fn height(st: &State) -> f32 {
@@ -82,7 +90,7 @@ pub fn draw(ui: &mut Ui) {
     // On a short screen the calendar has to be reachable too. Use one scroller, including the list.
     if scroll_page(ui.st, ui.ctx) {
         let extra = tab(ui.st).map_or(0.0, |t| list_height(ui.st, t) - LIST);
-        ui.out.body = Some((ui.p.area(), height(ui.st) + extra));
+        ui.out.body = Some((ui.p.area(), height(ui.st) + extra + day_height(ui.st) - agenda_height(ui.st)));
     } else {
         panel(ui, false);
     }
@@ -158,7 +166,7 @@ fn panel(ui: &mut Ui, scrolling: bool) {
         }
     }
     if h.calendar {
-        calendar(ui, a);
+        calendar(ui, a, scrolling);
     }
 }
 
@@ -391,7 +399,7 @@ fn entries(ui: &mut Ui, t: Tab, mut a: Rect) {
     }
 }
 
-fn calendar(ui: &mut Ui, mut a: Rect) {
+fn calendar(ui: &mut Ui, mut a: Rect, scrolling: bool) {
     let (st, c) = (ui.st, ui.c);
     let monday = st.cfg.general.week_starts_monday;
     let today = st.today();
@@ -441,24 +449,39 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
         }
     }
     a.cut_top(8.0);
-    let list = st.agenda(st.day);
-    if list.is_empty() {
-        ui.text(tr("Nothing planned"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.dim);
+    let list = a.cut_top(if scrolling { day_height(st) } else { agenda_height(st) });
+    match st.agenda(st.day).len() {
+        0 => ui.text(tr("Nothing planned"), list.inset(4.0, 0.0), 13.0, 400, c.dim),
+        // The whole panel scrolls already.
+        _ if scrolling => events(ui, list),
+        n => ui.out.day = Some((list, n as f32 * EVENT)),
     }
-    for (i, (start, end, title, place, own, calendar)) in list.iter().take(4).enumerate() {
-        let mut r = a.cut_top(40.0).inset(0.0, 2.0);
+    a.cut_top(8.0);
+    let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
+    ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
+}
+
+/// Where a row of the list of the day is.
+pub fn day_row(w: f32, i: usize) -> Rect {
+    rect(0.0, i as f32 * EVENT, w, EVENT)
+}
+/// The list of the day.
+pub fn day(ui: &mut Ui) {
+    events(ui, ui.p.area());
+}
+fn events(ui: &mut Ui, a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    for (i, (start, end, title, place, own, calendar)) in st.agenda(st.day).iter().enumerate() {
+        let mut r = day_row(a.w, i).offset(a.x, a.y).inset(0.0, 2.0);
         ui.p.fill(r, 11.0, c.card);
         let all_day = end - start >= 86400 || minutes(*start) == 0 && (own.is_some() || end > start && minutes(*end) == 0);
-        let past = if all_day { st.day < today } else { *end.max(start) < st.now };
+        let past = if all_day { st.day < st.today() } else { *end.max(start) < st.now };
         ui.p.fill(rect(r.x + 7.0, r.y + 8.0, 3.0, r.h - 16.0), 1.5, st.calendar_color(calendar).alpha(if past { 0.45 } else { 1.0 }));
         r.cut_left(18.0);
         let when = if all_day { tr("All day").to_string() } else { clock(minutes(*start), st.h24()) };
         ui.text(&when, r.cut_left(62.0), 12.5, 600, c.dim);
         if let Some(k) = own {
             ui.icon_button(r.cut_right(32.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::EventDelete(*k));
-        }
-        if i == 3 && list.len() > 4 {
-            ui.right(&format!("+{}", list.len() - 4), r.cut_right(34.0).inset(6.0, 0.0), 12.0, 600, c.dim);
         }
         // With one calendar there is nothing to tell apart.
         if let Some(name) = st.calendar_name(calendar).filter(|_| st.cfg.feeds.calendars.len() > 1) {
@@ -471,7 +494,4 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
             ui.text(place, rect(r.x + w + 10.0, r.y, r.w - w - 18.0, r.h), 12.0, 400, c.faint);
         }
     }
-    a.cut_top(8.0);
-    let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
-    ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
 }

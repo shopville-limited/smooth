@@ -576,6 +576,7 @@ impl App {
                         if f == Field::Todo {
                             self.st.day = day;
                         }
+                        self.written = Some(self.st.own.len() - 1);
                     }
                 }
                 clear(self);
