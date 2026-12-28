@@ -32,6 +32,20 @@ fn the_calendar_opens_with_what_the_settings_say() {
     cfg.home.whole_month = true;
     assert!(weeks(&State::new(cfg, look)) >= 4);
 }
+#[test]
+fn a_full_day_keeps_the_panel_as_tall_as_it_was() {
+    use smooth_core::store::OwnEvent;
+    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+    let mut st = State::new(smooth_core::config::Config::default(), look);
+    let on = |n: i64, st: &mut State| {
+        st.own = (0..n).map(|i| OwnEvent { title: format!("{i}"), start: st.day.at(60 * (8 + i)) }).collect();
+        (height(st), day_height(st))
+    };
+    let (four, seven) = (on(4, &mut st), on(7, &mut st));
+    assert_eq!(four.0, seven.0, "the others are scrolled to");
+    assert_eq!((four.1, seven.1), (4.0 * EVENT, 7.0 * EVENT), "all of them, where the whole panel scrolls");
+    assert_eq!(on(0, &mut st).1, agenda_height(&st));
+}
 fn weeks(st: &State) -> usize {
     if !st.month {
         return 1;

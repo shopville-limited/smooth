@@ -3,6 +3,20 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.116
+
+### New
+
+- Connect Bluetooth headphones and speakers, and disconnect them, from the list of devices in *Quick settings*.
+
+### Fixed
+
+- A day with more than four events shows all of them: the list scrolls.
+- On some PCs reading the notifications kept Windows writing to the disk.
+- A calendar that is too large to be read to the end no longer replaces the last good copy, and larger ones are read.
+- A panel follows its widget when the bar moves after another panel closes.
+- An app that was opened before Windows knew it gets its icon without a restart.
+
 ## 0.6.115
 
 ### Fixed

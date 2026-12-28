@@ -101,6 +101,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     Some(vec![match name {
         "bar" => return Some(vec![]),
         "home" => What::Home,
+        "busy" => {
+            let day = st.day;
+            st.own = (0..5).map(|i| OwnEvent { title: format!("Call {}", i + 1), start: day.at(60 * (9 + i)) }).collect();
+            What::Home
+        }
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;
