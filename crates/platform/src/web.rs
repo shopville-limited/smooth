@@ -1,7 +1,7 @@
 //! Fetching documents, and new versions of the program.
 use std::ffi::c_void;
 use windows::core::*;
-use windows::Win32::Foundation::E_INVALIDARG;
+use windows::Win32::Foundation::{ERROR_FILE_TOO_LARGE, E_INVALIDARG};
 use windows::Win32::Networking::WinHttp::*;
 
 struct Handle(*mut c_void);
@@ -22,7 +22,8 @@ impl Drop for Handle {
     }
 }
 
-const LIMIT: usize = 8 << 20;
+/// A calendar of many years can be large, and one that is not read to the end is not used at all.
+const LIMIT: usize = 32 << 20;
 
 pub fn get(url: &str) -> Result<String> {
     fetch(url, LIMIT, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
@@ -43,11 +44,11 @@ fn status(code: u32) -> HRESULT {
     HRESULT(0x8019_0000u32 as i32 | code as i32)
 }
 
-/// Not more than about `limit` bytes. `so_far` hears how many there are.
+/// More than `limit` bytes are an error. `so_far` hears how many there are.
 pub fn fetch(url: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
     request(url, None, limit, so_far)
 }
-fn request(url: &str, headers: Option<&str>, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+fn request(url: &str, headers: Option<&str>, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
     unsafe {
         let wide: Vec<u16> = url.encode_utf16().collect();
         // A length of 0 tells WinHTTP to look for a terminating NUL, which wide does not have.
@@ -82,18 +83,28 @@ fn request(url: &str, headers: Option<&str>, limit: usize, mut so_far: impl FnMu
         if code != 200 {
             return Err(Error::new(status(code), format!("HTTP {code}")));
         }
-        let mut out = vec![];
-        let mut b = [0u8; 16384];
-        loop {
+        whole(limit, so_far, |b| {
             let mut n = 0;
             WinHttpReadData(r.0, b.as_mut_ptr() as _, b.len() as u32, &mut n)?;
-            if n == 0 || out.len() > limit {
-                break;
-            }
-            out.extend_from_slice(&b[..n as usize]);
-            so_far(out.len());
+            Ok(n as usize)
+        })
+    }
+}
+
+/// Everything `read` gives until it gives nothing more. A part of a document is worse than none, so too much is an error.
+fn whole(limit: usize, mut so_far: impl FnMut(usize), mut read: impl FnMut(&mut [u8]) -> Result<usize>) -> Result<Vec<u8>> {
+    let mut out = vec![];
+    let mut b = [0u8; 16384];
+    loop {
+        let n = read(&mut b)?;
+        if n == 0 {
+            return Ok(out);
         }
-        Ok(out)
+        if n > limit - out.len() {
+            return Err(ERROR_FILE_TOO_LARGE.to_hresult().into());
+        }
+        out.extend_from_slice(&b[..n]);
+        so_far(out.len());
     }
 }
 
@@ -135,5 +146,26 @@ mod tests {
     fn only_https_is_fetched() {
         assert!(fetch("http://example.com/a", 10, |_| {}).is_err());
         assert!(fetch("", 10, |_| {}).is_err());
+    }
+    /// The first part of a calendar looks like a calendar, and would replace the good copy.
+    #[test]
+    fn too_much_is_an_error_and_not_a_part() {
+        let of = |size: usize, limit: usize| {
+            let mut left = size;
+            whole(
+                limit,
+                |_| {},
+                |b| {
+                    let n = left.min(b.len());
+                    left -= n;
+                    Ok(n)
+                },
+            )
+        };
+        assert_eq!(of(0, 10).unwrap().len(), 0);
+        assert_eq!(of(40_000, 40_000).unwrap().len(), 40_000, "exactly the limit is fine");
+        for (size, limit) in [(11, 10), (40_001, 40_000), (90_000, 40_000)] {
+            assert_eq!(of(size, limit).unwrap_err().code(), ERROR_FILE_TOO_LARGE.to_hresult(), "{size} of {limit}");
+        }
     }
 }
