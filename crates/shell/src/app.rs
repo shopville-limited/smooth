@@ -1109,10 +1109,13 @@ impl App {
                 if st.apps == v {
                     return;
                 }
-                let gone: Vec<String> = st.apps.iter().map(|a| a.id.clone()).filter(|id| !v.iter().any(|a| a.id == *id)).collect();
-                if !gone.is_empty() {
+                // A new app may have been open before Windows knew it, when there was no icon to be had.
+                let gone = st.apps.iter().filter(|a| !v.iter().any(|b| b.id == a.id));
+                let new = v.iter().filter(|a| !st.apps.iter().any(|b| b.id == a.id));
+                let other: Vec<String> = gone.chain(new).map(|a| a.id.clone()).collect();
+                if !other.is_empty() {
                     let mut icons = st.icons.borrow_mut();
-                    for id in &gone {
+                    for id in &other {
                         icons.remove(id);
                     }
                     self.dirty |= topic::ICONS;
